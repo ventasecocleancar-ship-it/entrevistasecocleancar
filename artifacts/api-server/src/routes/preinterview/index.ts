@@ -222,6 +222,89 @@ async function updateAndNotify(
   };
 }
 
+async function advanceSession(
+  token: string,
+  pendingAnswer: { questionId: string; answer: string },
+): Promise<{ session: typeof assessmentSessionsTable.$inferSelect | null; conflict: boolean }> {
+  const hash = tokenHash(token);
+  const now = new Date();
+  return db.transaction(async (tx) => {
+    const [session] = await tx
+      .select()
+      .from(assessmentSessionsTable)
+      .where(eq(assessmentSessionsTable.tokenHash, hash))
+      .for("update");
+
+    if (!session) return { session: null, conflict: false };
+    if (session.status === "completed") return { session, conflict: true };
+
+    const questionIndex = session.currentQuestionIndex;
+    const question = session.questionSnapshot[questionIndex];
+    if (!question || question.id !== pendingAnswer.questionId) {
+      return { session, conflict: true };
+    }
+
+    const elapsed = Math.max(
+      0,
+      Math.min(
+        question.timeLimitSeconds,
+        Math.floor((now.getTime() - session.currentQuestionStartedAt.getTime()) / 1000),
+      ),
+    );
+    await tx
+      .insert(assessmentAnswersTable)
+      .values({
+        sessionId: session.id,
+        questionId: question.id,
+        questionIndex,
+        titleSnapshot: question.title,
+        promptSnapshot: question.prompt,
+        answer: pendingAnswer.answer,
+        timeSpentSeconds: elapsed,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [assessmentAnswersTable.sessionId, assessmentAnswersTable.questionId],
+        set: {
+          answer: pendingAnswer.answer,
+          timeSpentSeconds: elapsed,
+          updatedAt: now,
+        },
+      });
+
+    const nextQuestionIndex = questionIndex + 1;
+    const completed = nextQuestionIndex >= session.questionSnapshot.length;
+    const [updated] = await tx
+      .update(assessmentSessionsTable)
+      .set({
+        currentQuestionIndex: nextQuestionIndex,
+        currentQuestionStartedAt: now,
+        status: completed ? "completed" : "in_progress",
+        completedAt: completed ? now : null,
+        updatedAt: now,
+      })
+      .where(eq(assessmentSessionsTable.id, session.id))
+      .returning();
+
+    return { session: updated, conflict: false };
+  });
+}
+
+async function advanceAndNotify(
+  token: string,
+  pendingAnswer: { questionId: string; answer: string },
+): Promise<{ state: Awaited<ReturnType<typeof stateForSession>> | null; conflict: boolean }> {
+  const result = await advanceSession(token, pendingAnswer);
+  if (!result.session) return { state: null, conflict: result.conflict };
+  if (result.session.status === "completed") {
+    await sendSubmissionNotification(result.session.id);
+  }
+  return {
+    state: await stateForSession(result.session, token),
+    conflict: result.conflict,
+  };
+}
+
 async function listQuestions() {
   await Promise.all([
     ensureDefaultQuestions("worker"),
@@ -360,7 +443,7 @@ router.post("/preinterview/sessions/:token/advance", async (req, res): Promise<v
     return;
   }
 
-  const result = await updateAndNotify(params.data.token, body.data);
+  const result = await advanceAndNotify(params.data.token, body.data);
   if (!result.state) {
     res.status(404).json({ error: "No se encontró la evaluación." });
     return;

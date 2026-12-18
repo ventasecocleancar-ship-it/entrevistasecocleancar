@@ -556,7 +556,7 @@ export const getAdvanceAssessmentSessionUrl = (token: string,) => {
 }
 
 /**
- * @summary Advance after the server-side question deadline
+ * @summary Submit the current answer and advance now
  */
 export const advanceAssessmentSession = async (token: string,
     advanceAssessmentInput: AdvanceAssessmentInput, options?: Parameters<typeof customFetch>[1]): Promise<AssessmentSessionState> => {
@@ -608,7 +608,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AdvanceAssessmentSessionMutationError = ErrorType<unknown>
     export type AdvanceAssessmentSessionMutationVariables = {token: string;data: BodyType<AdvanceAssessmentInput>}
 
-    /** @summary Advance after the server-side question deadline */
+    /** @summary Submit the current answer and advance now */
 export const useAdvanceAssessmentSession = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof advanceAssessmentSession>>, TError,AdvanceAssessmentSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<

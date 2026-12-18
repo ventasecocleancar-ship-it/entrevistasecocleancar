@@ -108,7 +108,7 @@ paths:
     post:
       operationId: advanceAssessmentSession
       tags: [preinterview]
-      summary: Advance after the server-side question deadline
+      summary: Submit the current answer and advance now
       parameters:
         - name: token
           in: path

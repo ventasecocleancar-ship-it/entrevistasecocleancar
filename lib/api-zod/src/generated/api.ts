@@ -126,7 +126,7 @@ export const SaveAssessmentAnswerResponse = zod.object({
 
 
 /**
- * @summary Advance after the server-side question deadline
+ * @summary Submit the current answer and advance now
  */
 export const AdvanceAssessmentSessionParams = zod.object({
   "token": zod.coerce.string()

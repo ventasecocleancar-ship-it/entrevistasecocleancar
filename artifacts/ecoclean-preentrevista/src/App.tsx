@@ -268,6 +268,7 @@ function CandidateSession({ token, role }: { token: string; role: AssessmentRole
   }, [answer, currentId, session?.currentQuestionIndex, session?.status, token]);
   const goNext = () => {
     if (!session?.question || advancing.current) return;
+    if (left > 0 && !window.confirm('¿Quieres guardar esta respuesta y avanzar ahora? No podrás volver a esta pregunta.')) return;
     setAdvanceError('');
     advancing.current = true;
     advance.mutate({ token, data: { questionId: session.question.id, answer: answer.slice(0, 8000) } }, {
@@ -302,10 +303,10 @@ function CandidateSession({ token, role }: { token: string; role: AssessmentRole
       <label className="field answer-field">Tu respuesta<textarea data-testid="input-answer" maxLength={8000} value={answer} onChange={(event) => setAnswer(event.target.value)} placeholder="Escribe tu respuesta aquí. No hay una única respuesta correcta." /><span className="answer-count">{new Intl.NumberFormat('es-CL').format(answer.length)} / 8.000 caracteres</span></label>
       {advanceError && <p className="inline-error" role="alert">{advanceError}</p>}
       <div className="question-footer"><span className="save-status"><span className={saveAnswer.isPending ? 'saving-dot' : 'saved-dot'} />{saveAnswer.isPending ? 'Guardando respuesta…' : 'Tu respuesta se guarda automáticamente'}</span>
-        <Button disabled={advance.isPending || left > 0} onClick={goNext} data-testid="button-next-question">{advance.isPending ? 'Guardando…' : left > 0 ? `Podrás continuar en ${minutes}:${seconds}` : session.currentQuestionIndex + 1 === session.totalQuestions ? 'Finalizar evaluación' : 'Siguiente pregunta'} <ArrowRight size={16} /></Button>
+        <Button disabled={advance.isPending} onClick={goNext} data-testid="button-next-question">{advance.isPending ? 'Guardando…' : left > 0 ? session.currentQuestionIndex + 1 === session.totalQuestions ? `Finalizar ahora · ${minutes}:${seconds}` : `Siguiente ahora · ${minutes}:${seconds}` : session.currentQuestionIndex + 1 === session.totalQuestions ? 'Finalizar evaluación' : 'Siguiente pregunta'} <ArrowRight size={16} /></Button>
       </div>
     </article>
-    <div className="session-footnote"><ShieldCheck size={15} /> Esta evaluación es privada y tiene tiempo límite. Al terminar el tiempo, avanzarás a la siguiente pregunta.</div>
+    <div className="session-footnote"><ShieldCheck size={15} /> Al terminar el tiempo, avanzarás automáticamente. También puedes avanzar antes; al continuar, no podrás volver a esta pregunta.</div>
   </main>;
 }
 
@@ -364,7 +365,7 @@ function QuestionsPage() {
   const [questions, setQuestions] = useState<AssessmentQuestion[]>([]);
   const [savedStamp, setSavedStamp] = useState('');
   useEffect(() => {
-    if (questionsQuery.data) setQuestions(questionsQuery.data.questions.filter((item) => item.role === role).sort((a, b) => a.position - b.position));
+    if (questionsQuery.data) setQuestions(questionsQuery.data.questions.filter((item) => item.role === role && item.id !== `${role}-salary`).sort((a, b) => a.position - b.position));
   }, [questionsQuery.data, role]);
   const updateQuestion = (id: string, key: keyof AssessmentQuestion, value: string | number | boolean) => setQuestions((list) => list.map((item) => item.id === id ? { ...item, [key]: value } : item));
   const addQuestion = () => setQuestions((list) => [...list, { id: `new-${Date.now()}`, role, title: '', prompt: '', timeLimitSeconds: 120, position: list.length + 1, active: true }]);
