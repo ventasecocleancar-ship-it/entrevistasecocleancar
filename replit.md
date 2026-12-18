@@ -38,6 +38,7 @@ Aplicación para recibir postulaciones con preguntas laborales cronometradas y r
 
 - Las personas postulantes ingresan sus datos y su expectativa de renta líquida mensual, y luego responden preguntas cronometradas para personal de lavado o jefatura de turno.
 - Las respuestas se guardan automáticamente, se pueden recuperar al volver a cargar la página y avanzan al vencer el tiempo o cuando la persona decide continuar antes.
+- Administración puede enviar invitaciones por Gmail después de revisar destinatario, cargo, duración y enlace.
 - El equipo de Ecoclean puede editar preguntas y tiempos, revisar postulaciones y consultar el estado del aviso por correo.
 
 ## User preferences

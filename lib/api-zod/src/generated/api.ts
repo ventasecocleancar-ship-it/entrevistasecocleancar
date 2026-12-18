@@ -228,6 +228,28 @@ export const SaveAdminAssessmentQuestionsResponse = zod.object({
 
 
 /**
+ * @summary Send a candidate an assessment invitation
+ */
+export const sendAssessmentInvitationBodyEmailMax = 320;
+
+export const sendAssessmentInvitationBodyFullNameMax = 160;
+
+
+
+export const SendAssessmentInvitationBody = zod.object({
+  "email": zod.email().max(sendAssessmentInvitationBodyEmailMax),
+  "fullName": zod.string().max(sendAssessmentInvitationBodyFullNameMax).optional(),
+  "role": zod.enum(['worker', 'shift_manager'])
+})
+
+export const SendAssessmentInvitationResponse = zod.object({
+  "sent": zod.boolean(),
+  "recipient": zod.email(),
+  "role": zod.enum(['worker', 'shift_manager'])
+})
+
+
+/**
  * @summary List candidate submissions
  */
 export const ListAssessmentSubmissionsResponse = zod.object({

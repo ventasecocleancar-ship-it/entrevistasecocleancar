@@ -7,8 +7,8 @@ import { shadcn } from '@clerk/themes';
 import { esES } from '@clerk/localizations';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, CheckCircle2, ChevronRight,
-  Clock3, FileText, Leaf, LogOut, Menu, Plus, RefreshCw, Settings2, ShieldCheck,
-  Users, X,
+  Clock3, FileText, Leaf, LogOut, Mail, Menu, Plus, RefreshCw, Send, Settings2,
+  ShieldCheck, Users, X,
 } from 'lucide-react';
 import {
   getGetAdminAssessmentQuestionsQueryKey,
@@ -25,9 +25,10 @@ import {
   useListAssessmentSubmissions,
   useSaveAdminAssessmentQuestions,
   useSaveAssessmentAnswer,
+  useSendAssessmentInvitation,
   useStartAssessmentSession,
 } from '@workspace/api-client-react';
-import type { AssessmentQuestion, AssessmentRole, StartAssessmentInput } from '@workspace/api-client-react';
+import type { AssessmentInvitationInput, AssessmentQuestion, AssessmentRole, StartAssessmentInput } from '@workspace/api-client-react';
 import { Route, Switch, Link, Redirect, useLocation, useParams, Router as WouterRouter } from 'wouter';
 import NotFound from '@/pages/not-found';
 import './index.css';
@@ -327,6 +328,7 @@ function AdminLayout({ children }: { children: ReactNode }) {
       <div className="sidebar-caption eyebrow">Espacio de selección</div>
       <nav className="sidebar-nav">
         <Link href="/admin" className="side-link"><FileText size={17} /> Resumen</Link>
+        <Link href="/admin/invitations" className="side-link"><Mail size={17} /> Enviar invitación</Link>
         <Link href="/admin/questions" className="side-link"><Settings2 size={17} /> Preguntas</Link>
       </nav>
       <div className="sidebar-bottom"><div className="owner-badge"><span>{user?.firstName?.slice(0, 1) || 'E'}</span><div><strong>{user?.fullName || 'Administración Ecoclean'}</strong><small>Acceso de administración</small></div></div><button className="logout-button" onClick={() => signOut({ redirectUrl: basePath || '/' })} data-testid="button-sign-out"><LogOut size={16} /> Cerrar sesión</button></div>
@@ -339,7 +341,7 @@ function AdminHome() {
   const overview = useGetAssessmentOverview({ query: { queryKey: getGetAssessmentOverviewQueryKey() } });
   const submissionsQuery = useListAssessmentSubmissions({ query: { queryKey: getListAssessmentSubmissionsQueryKey() } });
   const rows = submissionsQuery.data?.submissions ?? overview.data?.recentSubmissions ?? [];
-  return <main className="admin-content page-enter"><div className="admin-heading"><div><Eyebrow>Selección / resumen</Eyebrow><h1>Resumen de evaluaciones</h1><p>Revisa el avance de las postulaciones y las respuestas recibidas.</p></div><Link href="/admin/questions" className="button button-secondary"><Settings2 size={16} /> Administrar preguntas</Link></div>
+  return <main className="admin-content page-enter"><div className="admin-heading"><div><Eyebrow>Selección / resumen</Eyebrow><h1>Resumen de evaluaciones</h1><p>Revisa el avance de las postulaciones y las respuestas recibidas.</p></div><div className="admin-heading-actions"><Link href="/admin/invitations" className="button"><Mail size={16} /> Enviar invitación</Link><Link href="/admin/questions" className="button button-secondary"><Settings2 size={16} /> Administrar preguntas</Link></div></div>
     {overview.isError && <ErrorPanel message="No pudimos cargar el resumen de evaluaciones." retry={() => overview.refetch()} />}
     <section className="stat-grid">
       {[['Postulaciones recibidas', overview.data?.totalSubmissions, 'Todas las personas postulantes'], ['Completadas', overview.data?.completedSubmissions, 'Listas para revisar'], ['En curso', overview.data?.inProgressSubmissions, 'En evaluación']].map(([label, value, detail], index) =>
@@ -354,6 +356,95 @@ function AdminHome() {
         </tr>)}</tbody></table></div>}
     </section>
     <section className="admin-footer-note"><ShieldCheck size={16} /><span>La información de postulantes solo está disponible para administradores con sesión iniciada.</span></section>
+  </main>;
+}
+
+function InvitationPage() {
+  const assessmentConfig = useGetAssessmentConfig();
+  const sendInvitation = useSendAssessmentInvitation();
+  const [form, setForm] = useState<AssessmentInvitationInput>({
+    email: '',
+    fullName: '',
+    role: 'worker',
+  });
+  const [reviewing, setReviewing] = useState(false);
+  const [sentTo, setSentTo] = useState('');
+  const estimatedMinutes = assessmentConfig.data?.roles.find((item) => item.id === form.role)?.estimatedMinutes ?? 0;
+  const assessmentUrl = `${window.location.origin}${basePath}/apply/${form.role}`;
+
+  const review = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    sendInvitation.reset();
+    setSentTo('');
+    setReviewing(true);
+  };
+  const send = () => {
+    sendInvitation.mutate(
+      { data: { ...form, email: form.email.trim(), fullName: form.fullName?.trim() || undefined } },
+      {
+        onSuccess: (result) => {
+          setSentTo(result.recipient);
+          setReviewing(false);
+          setForm({ email: '', fullName: '', role: 'worker' });
+        },
+      },
+    );
+  };
+
+  return <main className="admin-content page-enter">
+    <div className="admin-heading">
+      <div><Eyebrow>Selección / postulaciones</Eyebrow><h1>Enviar invitación</h1><p>Envía a una persona el enlace de preentrevista para el cargo indicado.</p></div>
+      <Link href="/admin" className="button button-secondary"><ArrowLeft size={16} /> Volver al resumen</Link>
+    </div>
+    {sentTo && <div className="invitation-success" role="status"><CheckCircle2 size={18} /><span>Invitación enviada a <strong>{sentTo}</strong>.</span></div>}
+    {sendInvitation.isError && <ErrorPanel message="No pudimos confirmar el envío. Revisa la conexión de Gmail antes de volver a intentarlo." />}
+    {assessmentConfig.isError && <ErrorPanel message="No pudimos cargar la duración de las evaluaciones." retry={() => assessmentConfig.refetch()} />}
+    {!reviewing ? <section className="question-card invitation-card">
+      <Eyebrow>01 / Destinatario y cargo</Eyebrow>
+      <h2>¿A quién quieres invitar?</h2>
+      <p className="form-intro">El correo no se envía hasta que revises y confirmes la invitación en el siguiente paso.</p>
+      <form className="invitation-form" onSubmit={review}>
+        <label className="field">Nombre <span className="optional">Opcional</span>
+          <input autoComplete="name" maxLength={160} value={form.fullName ?? ''} onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))} placeholder="Nombre de la persona" />
+        </label>
+        <label className="field">Correo electrónico <span className="required">*</span>
+          <input required type="email" autoComplete="email" maxLength={320} value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} placeholder="nombre@correo.cl" />
+        </label>
+        <label className="field">Cargo <span className="required">*</span>
+          <select value={form.role} onChange={(event) => setForm((current) => ({ ...current, role: event.target.value as AssessmentRole }))}>
+            <option value="worker">Trabajador/a de lavado</option>
+            <option value="shift_manager">Encargado/a de turno</option>
+          </select>
+        </label>
+        <div className="form-footer">
+          <span><Mail size={15} /> Se enviará desde el Gmail conectado a Ecoclean Car.</span>
+          <Button type="submit" disabled={assessmentConfig.isLoading || !estimatedMinutes}><span>Revisar invitación</span><ArrowRight size={16} /></Button>
+        </div>
+      </form>
+    </section> : <section className="question-card invitation-card">
+      <Eyebrow>02 / Revisión del mensaje</Eyebrow>
+      <h2>Confirma la invitación</h2>
+      <div className="invitation-summary">
+        <div><span>Para</span><strong>{form.email}</strong></div>
+        <div><span>Cargo</span><strong><RoleName role={form.role} /></strong></div>
+        <div><span>Duración estimada</span><strong>{estimatedMinutes} minutos</strong></div>
+      </div>
+      <article className="invitation-preview">
+        <p><strong>Asunto:</strong> Gracias por tu interés en Ecoclean Car · Invitación a preentrevista</p>
+        <p>Hola{form.fullName?.trim() ? ` ${form.fullName.trim()}` : ''},</p>
+        <p>Gracias por tu interés en formar parte de Ecoclean Car. Como siguiente paso, te invitamos a completar la preentrevista en línea para el cargo de <strong><RoleName role={form.role} /></strong>.</p>
+        <p>Te tomará aproximadamente <strong>{estimatedMinutes} minutos</strong>. Verás una pregunta a la vez; tus respuestas se guardan automáticamente y puedes avanzar antes si terminas.</p>
+        <p>Te pedimos responder con tus propias palabras, sin usar inteligencia artificial ni ayuda externa. Busca un momento tranquilo para completar la evaluación.</p>
+        <p><strong>Comenzar la preentrevista:</strong><br /><a href={assessmentUrl} target="_blank" rel="noreferrer">{assessmentUrl}</a></p>
+        <p>Gracias por considerar ser parte de Ecoclean Car.<br /><br />Saludos,<br />Equipo de selección<br />Ecoclean Car<br />contacto.ecocleancar@gmail.com</p>
+      </article>
+      <div className="form-footer invitation-actions">
+        <Button type="button" className="button-secondary" onClick={() => { setReviewing(false); sendInvitation.reset(); }}>Editar datos</Button>
+        <Button type="button" disabled={sendInvitation.isPending} onClick={send}>{sendInvitation.isPending ? 'Enviando…' : <><Send size={16} /> Confirmar y enviar</>}</Button>
+      </div>
+    </section>}
+    {import.meta.env.DEV && <div className="invitation-dev-warning" role="note"><Mail size={16} /><span>Estás en la vista previa de desarrollo. Si envías ahora, el correo será real y el enlace apuntará a esta vista previa. Para invitar postulantes, publica la app y envía la invitación desde el sitio publicado.</span></div>}
+    <div className="admin-footer-note"><ShieldCheck size={16} /><span>El mensaje solo se envía después de confirmar el correo, el cargo y el enlace mostrados aquí.</span></div>
   </main>;
 }
 
@@ -434,6 +525,7 @@ function RoutedPages() {
       <Route path="/" component={HomeRedirect} />
       <Route path="/apply/:role" component={ApplyPage} />
       <Route path="/admin"><AdminGuard><AdminHome /></AdminGuard></Route>
+      <Route path="/admin/invitations"><AdminGuard><InvitationPage /></AdminGuard></Route>
       <Route path="/admin/questions"><AdminGuard><QuestionsPage /></AdminGuard></Route>
       <Route path="/admin/submissions/:id"><AdminGuard><SubmissionPage /></AdminGuard></Route>
       <Route component={NotFound} />

@@ -155,6 +155,20 @@ export interface SaveAdminQuestionsInput {
   questions: AssessmentQuestion[];
 }
 
+export interface AssessmentInvitationInput {
+  /** @maxLength 320 */
+  email: string;
+  /** @maxLength 160 */
+  fullName?: string;
+  role: AssessmentRole;
+}
+
+export interface AssessmentInvitationResult {
+  sent: boolean;
+  recipient: string;
+  role: AssessmentRole;
+}
+
 export interface AdminSubmissionsResponse {
   submissions: AdminSubmission[];
 }

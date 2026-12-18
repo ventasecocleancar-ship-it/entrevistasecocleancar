@@ -121,3 +121,68 @@ export async function sendSubmissionNotification(sessionId: string): Promise<voi
   }
 }
 
+export async function sendCandidateInvitationEmail({
+  email,
+  fullName,
+  role,
+  estimatedMinutes,
+  assessmentUrl,
+}: {
+  email: string;
+  fullName?: string;
+  role: AssessmentRole;
+  estimatedMinutes: number;
+  assessmentUrl: string;
+}): Promise<void> {
+  const safeName = fullName?.replace(/\s+/g, " ").trim();
+  const greeting = safeName ? `Hola ${safeName},` : "Hola,";
+  const lines = [
+    greeting,
+    "",
+    "Gracias por tu interés en formar parte de Ecoclean Car.",
+    `Como siguiente paso, te invitamos a completar la preentrevista en línea para el cargo de ${formatRole(role)}.`,
+    `Te tomará aproximadamente ${estimatedMinutes} minutos. Verás una pregunta a la vez; tus respuestas se guardan automáticamente y puedes avanzar antes si terminas.`,
+    "",
+    "Te pedimos responder con tus propias palabras, sin usar inteligencia artificial ni ayuda externa. Busca un momento tranquilo para completar la evaluación.",
+    "",
+    "Comenzar la preentrevista:",
+    assessmentUrl,
+    "",
+    "Gracias por considerar ser parte de Ecoclean Car.",
+    "",
+    "Saludos,",
+    "Equipo de selección",
+    "Ecoclean Car",
+    "contacto.ecocleancar@gmail.com",
+  ];
+  const replyTo = process.env.NOTIFICATION_EMAIL?.trim();
+  const headers = [`To: ${email}`];
+  if (replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo)) {
+    headers.push(`Reply-To: ${replyTo}`);
+  }
+  const message = [
+    ...headers,
+    `Subject: ${encodeHeader("Gracias por tu interés en Ecoclean Car · Invitación a preentrevista")}`,
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: 8bit",
+    "",
+    lines.join("\r\n"),
+  ].join("\r\n");
+
+  const response = await connectors.proxy(
+    "google-mail",
+    "/gmail/v1/users/me/messages/send",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ raw: Buffer.from(message, "utf8").toString("base64url") }),
+    },
+  );
+
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Gmail respondió ${response.status}: ${detail.slice(0, 300)}`);
+  }
+}
+

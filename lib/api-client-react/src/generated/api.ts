@@ -29,6 +29,8 @@ import type {
   AdminSubmissionDetail,
   AdminSubmissionsResponse,
   AdvanceAssessmentInput,
+  AssessmentInvitationInput,
+  AssessmentInvitationResult,
   AssessmentOverview,
   AssessmentSessionState,
   HealthStatus,
@@ -892,6 +894,78 @@ export const useSaveAdminAssessmentQuestions = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getSaveAdminAssessmentQuestionsMutationOptions(options), queryClient);
+    }
+
+export const getSendAssessmentInvitationUrl = () => {
+
+
+
+
+  return `/api/admin/assessment/invitations`
+}
+
+/**
+ * @summary Send a candidate an assessment invitation
+ */
+export const sendAssessmentInvitation = async (assessmentInvitationInput: AssessmentInvitationInput, options?: Parameters<typeof customFetch>[1]): Promise<AssessmentInvitationResult> => {
+
+  return customFetch<AssessmentInvitationResult>(getSendAssessmentInvitationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(assessmentInvitationInput)
+  }
+);}
+
+
+
+
+
+export const getSendAssessmentInvitationMutationKey = () => ['sendAssessmentInvitation'] as const;
+
+export const getSendAssessmentInvitationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendAssessmentInvitation>>, TError,SendAssessmentInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendAssessmentInvitation>>, TError,SendAssessmentInvitationMutationVariables, TContext> => {
+
+const mutationKey = getSendAssessmentInvitationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendAssessmentInvitation>>, SendAssessmentInvitationMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  sendAssessmentInvitation(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendAssessmentInvitationMutationResult = NonNullable<Awaited<ReturnType<typeof sendAssessmentInvitation>>>
+    export type SendAssessmentInvitationMutationBody = BodyType<AssessmentInvitationInput>
+    export type SendAssessmentInvitationMutationError = ErrorType<void>
+    export type SendAssessmentInvitationMutationVariables = {data: BodyType<AssessmentInvitationInput>}
+
+    /** @summary Send a candidate an assessment invitation */
+export const useSendAssessmentInvitation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendAssessmentInvitation>>, TError,SendAssessmentInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendAssessmentInvitation>>,
+        TError,
+        SendAssessmentInvitationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendAssessmentInvitationMutationOptions(options), queryClient);
     }
 
 export const getListAssessmentSubmissionsUrl = () => {

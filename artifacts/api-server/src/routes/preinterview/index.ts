@@ -25,6 +25,8 @@ import {
   SaveAssessmentAnswerResponse,
   SaveAssessmentAnswerBody,
   SaveAssessmentAnswerParams,
+  SendAssessmentInvitationBody,
+  SendAssessmentInvitationResponse,
   StartAssessmentSessionResponse,
   StartAssessmentSessionBody,
 } from "@workspace/api-zod";
@@ -40,7 +42,7 @@ import type {
 } from "@workspace/db";
 import { requireAssessmentAdmin } from "./adminAuth";
 import { DEFAULT_QUESTIONS } from "./defaults";
-import { sendSubmissionNotification } from "./email";
+import { sendCandidateInvitationEmail, sendSubmissionNotification } from "./email";
 
 const router: IRouter = Router();
 const adminRouter: IRouter = Router();
@@ -456,6 +458,63 @@ router.post("/preinterview/sessions/:token/advance", async (req, res): Promise<v
 });
 
 adminRouter.use(requireAssessmentAdmin);
+
+adminRouter.post("/assessment/invitations", async (req, res): Promise<void> => {
+  const parsed = SendAssessmentInvitationBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const originHeader = req.get("origin");
+  let origin: string;
+  try {
+    if (!originHeader) throw new Error("Missing origin");
+    const parsedOrigin = new URL(originHeader);
+    if (
+      (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") ||
+      parsedOrigin.origin !== originHeader
+    ) {
+      throw new Error("Invalid origin");
+    }
+    origin = parsedOrigin.origin;
+  } catch {
+    res.status(400).json({ error: "No pudimos determinar el enlace de la postulación." });
+    return;
+  }
+
+  const questions = await listQuestions();
+  const activeQuestions = questions.filter(
+    (question) => question.role === parsed.data.role && question.active,
+  );
+  if (activeQuestions.length === 0) {
+    res.status(400).json({ error: "Este cargo todavía no tiene preguntas activas." });
+    return;
+  }
+
+  const estimatedMinutes = Math.ceil(
+    activeQuestions.reduce((total, question) => total + question.timeLimitSeconds, 0) / 60,
+  );
+  const assessmentUrl = new URL(`/apply/${parsed.data.role}`, `${origin}/`).toString();
+
+  try {
+    await sendCandidateInvitationEmail({
+      ...parsed.data,
+      estimatedMinutes,
+      assessmentUrl,
+    });
+  } catch (error) {
+    req.log.error({ err: error }, "Candidate assessment invitation email failed");
+    res.status(502).json({ error: "No pudimos enviar la invitación. Revisa la conexión de Gmail e inténtalo nuevamente." });
+    return;
+  }
+
+  res.json(SendAssessmentInvitationResponse.parse({
+    sent: true,
+    recipient: parsed.data.email,
+    role: parsed.data.role,
+  }));
+});
 
 adminRouter.get("/assessment/overview", async (_req, res): Promise<void> => {
   const [totals] = await db
