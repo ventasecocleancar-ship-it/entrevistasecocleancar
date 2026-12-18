@@ -1,0 +1,596 @@
+import { createHash, randomBytes } from "node:crypto";
+import { Router, type IRouter } from "express";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  notInArray,
+} from "drizzle-orm";
+import {
+  AdvanceAssessmentSessionResponse,
+  AdvanceAssessmentSessionBody,
+  AdvanceAssessmentSessionParams,
+  GetAdminAssessmentQuestionsResponse,
+  GetAssessmentConfigResponse,
+  GetAssessmentOverviewResponse,
+  GetAssessmentSessionResponse,
+  GetAssessmentSubmissionResponse,
+  GetAssessmentSessionParams,
+  GetAssessmentSubmissionParams,
+  ListAssessmentSubmissionsResponse,
+  SaveAdminAssessmentQuestionsResponse,
+  SaveAdminAssessmentQuestionsBody,
+  SaveAssessmentAnswerResponse,
+  SaveAssessmentAnswerBody,
+  SaveAssessmentAnswerParams,
+  StartAssessmentSessionResponse,
+  StartAssessmentSessionBody,
+} from "@workspace/api-zod";
+import {
+  assessmentAnswersTable,
+  assessmentQuestionsTable,
+  assessmentSessionsTable,
+  db,
+} from "@workspace/db";
+import type {
+  AssessmentRole,
+  QuestionSnapshot,
+} from "@workspace/db";
+import { requireAssessmentAdmin } from "./adminAuth";
+import { DEFAULT_QUESTIONS } from "./defaults";
+import { sendSubmissionNotification } from "./email";
+
+const router: IRouter = Router();
+const adminRouter: IRouter = Router();
+
+function tokenHash(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function validRole(value: string): value is AssessmentRole {
+  return value === "worker" || value === "shift_manager";
+}
+
+async function ensureDefaultQuestions(role: AssessmentRole): Promise<void> {
+  const existing = await db
+    .select({ id: assessmentQuestionsTable.id })
+    .from(assessmentQuestionsTable)
+    .where(eq(assessmentQuestionsTable.role, role))
+    .limit(1);
+  if (existing.length) return;
+
+  const defaults = DEFAULT_QUESTIONS.filter((question) => question.role === role);
+  await db
+    .insert(assessmentQuestionsTable)
+    .values(defaults)
+    .onConflictDoNothing();
+}
+
+function sessionDeadline(
+  question: QuestionSnapshot | undefined,
+  startedAt: Date,
+): Date | null {
+  return question
+    ? new Date(startedAt.getTime() + question.timeLimitSeconds * 1000)
+    : null;
+}
+
+async function updateSession(
+  token: string,
+  pendingAnswer?: { questionId: string; answer: string },
+): Promise<{ session: typeof assessmentSessionsTable.$inferSelect | null; conflict: boolean }> {
+  const hash = tokenHash(token);
+  const now = new Date();
+  return db.transaction(async (tx) => {
+    const [session] = await tx
+      .select()
+      .from(assessmentSessionsTable)
+      .where(eq(assessmentSessionsTable.tokenHash, hash))
+      .for("update");
+
+    if (!session) return { session: null, conflict: false };
+    if (session.status === "completed") {
+      return { session, conflict: Boolean(pendingAnswer) };
+    }
+
+    let questionIndex = session.currentQuestionIndex;
+    let questionStartedAt = session.currentQuestionStartedAt;
+    const questions = session.questionSnapshot;
+    const firstQuestion = questions[questionIndex];
+
+    if (pendingAnswer && firstQuestion?.id !== pendingAnswer.questionId) {
+      return { session, conflict: true };
+    }
+
+    if (pendingAnswer && firstQuestion) {
+      const elapsed = Math.max(0, Math.floor((now.getTime() - questionStartedAt.getTime()) / 1000));
+      await tx
+        .insert(assessmentAnswersTable)
+        .values({
+          sessionId: session.id,
+          questionId: firstQuestion.id,
+          questionIndex,
+          titleSnapshot: firstQuestion.title,
+          promptSnapshot: firstQuestion.prompt,
+          answer: pendingAnswer.answer,
+          timeSpentSeconds: Math.min(firstQuestion.timeLimitSeconds, elapsed),
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [assessmentAnswersTable.sessionId, assessmentAnswersTable.questionId],
+          set: {
+            answer: pendingAnswer.answer,
+            timeSpentSeconds: Math.min(firstQuestion.timeLimitSeconds, elapsed),
+            updatedAt: now,
+          },
+        });
+    }
+
+    while (questionIndex < questions.length) {
+      const question = questions[questionIndex];
+      const deadline = sessionDeadline(question, questionStartedAt);
+      if (!deadline || now.getTime() < deadline.getTime()) break;
+
+      await tx
+        .insert(assessmentAnswersTable)
+        .values({
+          sessionId: session.id,
+          questionId: question.id,
+          questionIndex,
+          titleSnapshot: question.title,
+          promptSnapshot: question.prompt,
+          answer: "",
+          timeSpentSeconds: question.timeLimitSeconds,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [assessmentAnswersTable.sessionId, assessmentAnswersTable.questionId],
+          set: {
+            timeSpentSeconds: question.timeLimitSeconds,
+            updatedAt: now,
+          },
+        });
+
+      questionIndex += 1;
+      questionStartedAt = deadline;
+    }
+
+    const completed = questionIndex >= questions.length;
+    const [updated] = await tx
+      .update(assessmentSessionsTable)
+      .set({
+        currentQuestionIndex: questionIndex,
+        currentQuestionStartedAt: questionStartedAt,
+        status: completed ? "completed" : "in_progress",
+        completedAt: completed ? now : null,
+        updatedAt: now,
+      })
+      .where(eq(assessmentSessionsTable.id, session.id))
+      .returning();
+
+    return { session: updated, conflict: false };
+  });
+}
+
+async function stateForSession(session: typeof assessmentSessionsTable.$inferSelect, token: string) {
+  const question = session.questionSnapshot[session.currentQuestionIndex] ?? null;
+  const [savedAnswer] = question
+    ? await db
+        .select({ answer: assessmentAnswersTable.answer })
+        .from(assessmentAnswersTable)
+        .where(
+          and(
+            eq(assessmentAnswersTable.sessionId, session.id),
+            eq(assessmentAnswersTable.questionId, question.id),
+          ),
+        )
+        .limit(1)
+    : [];
+  const deadlineAt = question
+    ? sessionDeadline(question, session.currentQuestionStartedAt)?.toISOString() ?? null
+    : null;
+
+  return {
+    token,
+    role: session.role,
+    status: session.status as "in_progress" | "completed",
+    currentQuestionIndex: session.currentQuestionIndex,
+    totalQuestions: session.questionSnapshot.length,
+    question: question
+      ? { ...question, position: session.currentQuestionIndex + 1 }
+      : null,
+    answer: savedAnswer?.answer ?? "",
+    deadlineAt,
+    serverNow: new Date().toISOString(),
+  };
+}
+
+async function updateAndNotify(
+  token: string,
+  pendingAnswer?: { questionId: string; answer: string },
+): Promise<{ state: Awaited<ReturnType<typeof stateForSession>> | null; conflict: boolean }> {
+  const result = await updateSession(token, pendingAnswer);
+  if (!result.session) return { state: null, conflict: result.conflict };
+  if (result.session.status === "completed") {
+    await sendSubmissionNotification(result.session.id);
+  }
+  return {
+    state: await stateForSession(result.session, token),
+    conflict: result.conflict,
+  };
+}
+
+async function listQuestions() {
+  await Promise.all([
+    ensureDefaultQuestions("worker"),
+    ensureDefaultQuestions("shift_manager"),
+  ]);
+  return db
+    .select()
+    .from(assessmentQuestionsTable)
+    .orderBy(asc(assessmentQuestionsTable.role), asc(assessmentQuestionsTable.position));
+}
+
+router.get("/preinterview/config", async (_req, res): Promise<void> => {
+  const questions = await listQuestions();
+  const roles = (["worker", "shift_manager"] as const).map((role) => {
+    const roleQuestions = questions.filter((question) => question.role === role && question.active);
+    return {
+      id: role,
+      label: role === "shift_manager" ? "Encargado/a de turno" : "Trabajador/a de lavado",
+      estimatedMinutes: Math.ceil(
+        roleQuestions.reduce((total, question) => total + question.timeLimitSeconds, 0) / 60,
+      ),
+    };
+  });
+
+  res.json(GetAssessmentConfigResponse.parse({
+    title: "Evaluación preentrevista · Ecoclean Car",
+    intro:
+      "Responde con tus propias palabras y sin usar inteligencia artificial ni ayuda externa. Cada respuesta se guarda automáticamente y, al terminar el tiempo, el formulario avanza a la siguiente pregunta.",
+    roles,
+  }));
+});
+
+router.post("/preinterview/sessions", async (req, res): Promise<void> => {
+  const parsed = StartAssessmentSessionBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  if (!parsed.data.consent) {
+    res.status(400).json({ error: "Se requiere aceptar el uso de estos datos para postular." });
+    return;
+  }
+  if (!parsed.data.salaryExpectation.trim()) {
+    res.status(400).json({ error: "Indica tu pretensión de renta líquida mensual." });
+    return;
+  }
+
+  const role = parsed.data.role;
+  if (!validRole(role)) {
+    res.status(400).json({ error: "El cargo indicado no es válido." });
+    return;
+  }
+
+  await ensureDefaultQuestions(role);
+  const questions = await db
+    .select()
+    .from(assessmentQuestionsTable)
+    .where(and(eq(assessmentQuestionsTable.role, role), eq(assessmentQuestionsTable.active, true)))
+    .orderBy(asc(assessmentQuestionsTable.position));
+  if (!questions.length) {
+    res.status(422).json({ error: "Este cargo aún no tiene preguntas activas." });
+    return;
+  }
+
+  const token = randomBytes(32).toString("base64url");
+  const snapshots: QuestionSnapshot[] = questions.map((question, index) => ({
+    id: question.id,
+    title: question.title,
+    prompt: question.prompt,
+    timeLimitSeconds: question.timeLimitSeconds,
+    position: index + 1,
+  }));
+  const [session] = await db
+    .insert(assessmentSessionsTable)
+    .values({
+      tokenHash: tokenHash(token),
+      role,
+      fullName: parsed.data.fullName.trim(),
+      email: parsed.data.email.trim().toLowerCase(),
+      phone: parsed.data.phone?.trim() || null,
+      availability: parsed.data.availability?.trim() || null,
+      salaryExpectation: parsed.data.salaryExpectation?.trim() || null,
+      consent: parsed.data.consent,
+      questionSnapshot: snapshots,
+      currentQuestionStartedAt: new Date(),
+    })
+    .returning();
+
+  const state = await stateForSession(session, token);
+  res.status(201).json(StartAssessmentSessionResponse.parse(state));
+});
+
+router.get("/preinterview/sessions/:token", async (req, res): Promise<void> => {
+  const parsed = GetAssessmentSessionParams.safeParse(req.params);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const result = await updateAndNotify(parsed.data.token);
+  if (!result.state) {
+    res.status(404).json({ error: "No se encontró la evaluación." });
+    return;
+  }
+  res.json(GetAssessmentSessionResponse.parse(result.state));
+});
+
+router.patch("/preinterview/sessions/:token/answer", async (req, res): Promise<void> => {
+  const params = SaveAssessmentAnswerParams.safeParse(req.params);
+  const body = SaveAssessmentAnswerBody.safeParse(req.body);
+  if (!params.success || !body.success) {
+    res.status(400).json({
+      error: !params.success ? params.error.message : body.error?.message ?? "Solicitud inválida.",
+    });
+    return;
+  }
+
+  const result = await updateAndNotify(params.data.token, body.data);
+  if (!result.state) {
+    res.status(404).json({ error: "No se encontró la evaluación." });
+    return;
+  }
+  if (result.conflict) {
+    res.status(409).json({ error: "El tiempo de esta pregunta terminó." });
+    return;
+  }
+  res.json(SaveAssessmentAnswerResponse.parse({ saved: true, answer: body.data.answer }));
+});
+
+router.post("/preinterview/sessions/:token/advance", async (req, res): Promise<void> => {
+  const params = AdvanceAssessmentSessionParams.safeParse(req.params);
+  const body = AdvanceAssessmentSessionBody.safeParse(req.body);
+  if (!params.success || !body.success) {
+    res.status(400).json({
+      error: !params.success ? params.error.message : body.error?.message ?? "Solicitud inválida.",
+    });
+    return;
+  }
+
+  const result = await updateAndNotify(params.data.token, body.data);
+  if (!result.state) {
+    res.status(404).json({ error: "No se encontró la evaluación." });
+    return;
+  }
+  if (result.conflict) {
+    res.status(409).json({ error: "La pregunta actual cambió; vuelve a cargar la evaluación." });
+    return;
+  }
+  res.json(AdvanceAssessmentSessionResponse.parse(result.state));
+});
+
+adminRouter.use(requireAssessmentAdmin);
+
+adminRouter.get("/assessment/overview", async (_req, res): Promise<void> => {
+  const [totals] = await db
+    .select({
+      total: count(),
+    })
+    .from(assessmentSessionsTable);
+  const [completed] = await db
+    .select({ total: count() })
+    .from(assessmentSessionsTable)
+    .where(eq(assessmentSessionsTable.status, "completed"));
+  const [inProgress] = await db
+    .select({ total: count() })
+    .from(assessmentSessionsTable)
+    .where(eq(assessmentSessionsTable.status, "in_progress"));
+  const recentRows = await db
+    .select()
+    .from(assessmentSessionsTable)
+    .orderBy(desc(assessmentSessionsTable.createdAt))
+    .limit(8);
+  const recentSubmissions = await Promise.all(recentRows.map(async (session) => {
+    const [answersCount] = await db
+      .select({ total: count() })
+      .from(assessmentAnswersTable)
+      .where(eq(assessmentAnswersTable.sessionId, session.id));
+    return {
+      id: session.id,
+      fullName: session.fullName,
+      email: session.email,
+      role: session.role,
+      status: session.status as "in_progress" | "completed",
+      createdAt: session.createdAt.toISOString(),
+      completedAt: session.completedAt?.toISOString() ?? null,
+      emailSentAt: session.emailSentAt?.toISOString() ?? null,
+      notificationStatus: session.notificationStatus as "pending" | "sending" | "sent" | "failed",
+      answerCount: answersCount.total,
+    };
+  }));
+  res.json(GetAssessmentOverviewResponse.parse({
+    totalSubmissions: totals.total,
+    completedSubmissions: completed.total,
+    inProgressSubmissions: inProgress.total,
+    recentSubmissions,
+  }));
+});
+
+adminRouter.get("/assessment/questions", async (_req, res): Promise<void> => {
+  const questions = await listQuestions();
+  res.json(GetAdminAssessmentQuestionsResponse.parse({
+    questions: questions.map((question) => ({
+      id: question.id,
+      role: question.role,
+      title: question.title,
+      prompt: question.prompt,
+      timeLimitSeconds: question.timeLimitSeconds,
+      position: question.position,
+      active: question.active,
+    })),
+  }));
+});
+
+adminRouter.put("/assessment/questions", async (req, res): Promise<void> => {
+  const parsed = SaveAdminAssessmentQuestionsBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const { role, questions } = parsed.data;
+  if (!validRole(role) || questions.length === 0 || !questions.some((question) => question.active)) {
+    res.status(400).json({ error: "Cada cargo debe conservar al menos una pregunta." });
+    return;
+  }
+  const ids = new Set<string>();
+  for (const question of questions) {
+    if (
+      question.role !== role ||
+      !question.id.trim() ||
+      !question.title.trim() ||
+      !question.prompt.trim() ||
+      question.title.length > 160 ||
+      question.prompt.length > 3000 ||
+      !Number.isInteger(question.timeLimitSeconds) ||
+      question.timeLimitSeconds < 30 ||
+      question.timeLimitSeconds > 900 ||
+      ids.has(question.id)
+    ) {
+      res.status(400).json({
+        error: "Revisa los textos, el orden y los tiempos (entre 30 segundos y 15 minutos).",
+      });
+      return;
+    }
+    ids.add(question.id);
+  }
+
+  await db.transaction(async (tx) => {
+    for (const [index, question] of questions.entries()) {
+      await tx
+        .insert(assessmentQuestionsTable)
+        .values({
+          id: question.id,
+          role,
+          title: question.title.trim(),
+          prompt: question.prompt.trim(),
+          timeLimitSeconds: question.timeLimitSeconds,
+          position: index + 1,
+          active: question.active,
+        })
+        .onConflictDoUpdate({
+          target: assessmentQuestionsTable.id,
+          set: {
+            title: question.title.trim(),
+            prompt: question.prompt.trim(),
+            timeLimitSeconds: question.timeLimitSeconds,
+            position: index + 1,
+            active: question.active,
+            updatedAt: new Date(),
+          },
+        });
+    }
+    await tx
+      .delete(assessmentQuestionsTable)
+      .where(
+        and(
+          eq(assessmentQuestionsTable.role, role),
+          notInArray(assessmentQuestionsTable.id, Array.from(ids)),
+        ),
+      );
+  });
+
+  const allQuestions = await listQuestions();
+  res.json(SaveAdminAssessmentQuestionsResponse.parse({
+    questions: allQuestions.map((question) => ({
+      id: question.id,
+      role: question.role,
+      title: question.title,
+      prompt: question.prompt,
+      timeLimitSeconds: question.timeLimitSeconds,
+      position: question.position,
+      active: question.active,
+    })),
+  }));
+});
+
+adminRouter.get("/assessment/submissions", async (_req, res): Promise<void> => {
+  const rows = await db
+    .select()
+    .from(assessmentSessionsTable)
+    .orderBy(desc(assessmentSessionsTable.createdAt))
+    .limit(200);
+  const submissions = await Promise.all(rows.map(async (session) => {
+    const [answersCount] = await db
+      .select({ total: count() })
+      .from(assessmentAnswersTable)
+      .where(eq(assessmentAnswersTable.sessionId, session.id));
+    return {
+      id: session.id,
+      fullName: session.fullName,
+      email: session.email,
+      role: session.role,
+      status: session.status as "in_progress" | "completed",
+      createdAt: session.createdAt.toISOString(),
+      completedAt: session.completedAt?.toISOString() ?? null,
+      emailSentAt: session.emailSentAt?.toISOString() ?? null,
+      notificationStatus: session.notificationStatus as "pending" | "sending" | "sent" | "failed",
+      answerCount: answersCount.total,
+    };
+  }));
+  res.json(ListAssessmentSubmissionsResponse.parse({ submissions }));
+});
+
+adminRouter.get("/assessment/submissions/:id", async (req, res): Promise<void> => {
+  const parsed = GetAssessmentSubmissionParams.safeParse(req.params);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const [session] = await db
+    .select()
+    .from(assessmentSessionsTable)
+    .where(eq(assessmentSessionsTable.id, parsed.data.id))
+    .limit(1);
+  if (!session) {
+    res.status(404).json({ error: "No se encontró la postulación." });
+    return;
+  }
+
+  const answers = await db
+    .select()
+    .from(assessmentAnswersTable)
+    .where(eq(assessmentAnswersTable.sessionId, session.id))
+    .orderBy(asc(assessmentAnswersTable.questionIndex));
+  res.json(GetAssessmentSubmissionResponse.parse({
+    submission: {
+      id: session.id,
+      fullName: session.fullName,
+      email: session.email,
+      role: session.role,
+      status: session.status as "in_progress" | "completed",
+      createdAt: session.createdAt.toISOString(),
+      completedAt: session.completedAt?.toISOString() ?? null,
+      emailSentAt: session.emailSentAt?.toISOString() ?? null,
+      notificationStatus: session.notificationStatus as "pending" | "sending" | "sent" | "failed",
+      answerCount: answers.length,
+    },
+    phone: session.phone,
+    availability: session.availability,
+    salaryExpectation: session.salaryExpectation,
+    answers: answers.map((answer) => ({
+      questionId: answer.questionId,
+      title: answer.titleSnapshot,
+      prompt: answer.promptSnapshot,
+      answer: answer.answer,
+      timeSpentSeconds: answer.timeSpentSeconds,
+    })),
+  }));
+});
+
+router.use("/admin", adminRouter);
+
+export default router;
+

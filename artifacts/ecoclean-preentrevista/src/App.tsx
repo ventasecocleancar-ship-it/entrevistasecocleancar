@@ -1,0 +1,474 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ButtonHTMLAttributes, FormEvent, ReactNode } from 'react';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { ClerkProvider, SignIn, SignUp, useAuth, useClerk, useUser } from '@clerk/react';
+import { publishableKeyFromHost } from '@clerk/shared/keys';
+import { shadcn } from '@clerk/themes';
+import { esES } from '@clerk/localizations';
+import {
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, CheckCircle2, ChevronRight,
+  Clock3, FileText, Leaf, LogOut, Menu, Plus, RefreshCw, Settings2, ShieldCheck,
+  Users, X,
+} from 'lucide-react';
+import {
+  getGetAdminAssessmentQuestionsQueryKey,
+  getGetAssessmentSessionQueryKey,
+  getGetAssessmentSubmissionQueryKey,
+  getGetAssessmentOverviewQueryKey,
+  getListAssessmentSubmissionsQueryKey,
+  useAdvanceAssessmentSession,
+  useGetAdminAssessmentQuestions,
+  useGetAssessmentConfig,
+  useGetAssessmentOverview,
+  useGetAssessmentSession,
+  useGetAssessmentSubmission,
+  useListAssessmentSubmissions,
+  useSaveAdminAssessmentQuestions,
+  useSaveAssessmentAnswer,
+  useStartAssessmentSession,
+} from '@workspace/api-client-react';
+import type { AssessmentQuestion, AssessmentRole, StartAssessmentInput } from '@workspace/api-client-react';
+import { Route, Switch, Link, Redirect, useLocation, useParams, Router as WouterRouter } from 'wouter';
+import NotFound from '@/pages/not-found';
+import './index.css';
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+});
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
+const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
+const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
+const TOKEN_STORAGE_KEY = 'ecoclean-preinterview-session';
+
+function stripBase(path: string) {
+  return basePath && path.startsWith(basePath) ? path.slice(basePath.length) || '/' : path;
+}
+
+const appearance = {
+  theme: shadcn,
+  cssLayerName: 'clerk',
+  options: {
+    logoPlacement: 'inside' as const,
+    logoLinkUrl: basePath || '/',
+    logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
+  },
+  variables: {
+    colorPrimary: '#315a47',
+    colorForeground: '#263b31',
+    colorMutedForeground: '#69776d',
+    colorDanger: '#a4473f',
+    colorBackground: '#fbfaf5',
+    colorInput: '#fbfaf5',
+    colorInputForeground: '#263b31',
+    colorNeutral: '#263b31',
+    fontFamily: 'DM Sans, sans-serif',
+    borderRadius: '0.8rem',
+  },
+  elements: {
+    rootBox: 'w-full flex justify-center',
+    cardBox: 'bg-[#fbfaf5] rounded-2xl w-[440px] max-w-full overflow-hidden border border-[#deddd1]',
+    card: '!shadow-none !border-0 !bg-transparent !rounded-none',
+    footer: '!shadow-none !border-0 !bg-transparent !rounded-none',
+    headerTitle: 'text-[#263b31] font-bold',
+    headerSubtitle: 'text-[#69776d]',
+    socialButtonsBlockButtonText: 'text-[#263b31]',
+    formFieldLabel: 'text-[#34483d]',
+    footerActionLink: 'text-[#315a47]',
+    footerActionText: 'text-[#69776d]',
+    dividerText: 'text-[#69776d]',
+    identityPreviewEditButton: 'text-[#315a47]',
+    formFieldSuccessText: 'text-[#315a47]',
+    alertText: 'text-[#8f3c35]',
+    logoBox: 'mb-3',
+    logoImage: 'max-h-9',
+    socialButtonsBlockButton: 'border-[#deddd1] bg-[#f7f6ef]',
+    formButtonPrimary: 'bg-[#315a47] hover:bg-[#244636]',
+    formFieldInput: 'border-[#d3d6ca] bg-[#fbfaf5] text-[#263b31]',
+    footerAction: 'border-0',
+    dividerLine: 'bg-[#deddd1]',
+    alert: 'bg-[#fbf0ed] border-[#e9c9c3]',
+    otpCodeFieldInput: 'border-[#d3d6ca] bg-[#fbfaf5]',
+    formFieldRow: 'mb-4',
+    main: 'gap-5',
+  },
+};
+
+function Brand({ inverse = false }: { inverse?: boolean }) {
+  return <Link href="/" className={`brand-lockup ${inverse ? 'brand-inverse' : ''}`} data-testid="link-home">
+    <span className="brand-mark"><Leaf size={18} strokeWidth={2.2} /></span>
+    <span><strong>ecoclean</strong><small>AUTOMÓVILES · PERSONAS PRIMERO</small></span>
+  </Link>;
+}
+
+function Button({ children, className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button className={`button ${className}`} {...props}>{children}</button>;
+}
+function Eyebrow({ children }: { children: ReactNode }) { return <div className="eyebrow">{children}</div>; }
+function ErrorPanel({ message, retry }: { message: string; retry?: () => void }) {
+  return <div className="error-panel" role="alert"><span>{message}</span>{retry && <button onClick={retry} className="text-link" data-testid="button-retry">Reintentar <RefreshCw size={14} /></button>}</div>;
+}
+function Skeleton({ className = '' }: { className?: string }) { return <div className={`skeleton rounded-xl ${className}`} aria-label="Cargando" />; }
+function RoleName({ role }: { role: string }) { return role === 'shift_manager' ? 'Encargado/a de turno' : 'Trabajador/a de lavado'; }
+function formatNumber(value: number) { return new Intl.NumberFormat('es-CL').format(value); }
+function dateLabel(date?: string | null) {
+  if (!date) return '—';
+  return new Intl.DateTimeFormat('es-CL', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(date));
+}
+function statusLabel(status: string) { return status === 'completed' ? 'Completada' : 'En curso'; }
+function notificationLabel(status: string) {
+  if (status === 'sent') return 'Correo enviado';
+  if (status === 'sending') return 'Enviando correo';
+  if (status === 'failed') return 'Error de envío';
+  return 'Correo pendiente';
+}
+
+function Home() {
+  const { data, isLoading, isError, refetch } = useGetAssessmentConfig();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const roles = data?.roles ?? [];
+  return <main className="public-shell">
+    <header className="topbar"><Brand /><button className="mobile-menu" aria-label="Abrir o cerrar navegación" onClick={() => setMenuOpen(!menuOpen)}><Menu size={20} /></button>
+      <nav className={menuOpen ? 'nav-open' : ''}><a href="#how-it-works">Cómo funciona</a><a href="#what-to-expect">Qué esperar</a><Link href="/admin" className="admin-link">Acceso administración <ArrowRight size={14} /></Link></nav>
+    </header>
+    <section className="hero paper-grid">
+      <div className="hero-copy page-enter"><Eyebrow>Ecoclean Car · Trabaja con nosotros</Eyebrow>
+        <h1>Un buen servicio<br />parte con <em>buenas personas.</em></h1>
+        <p className="hero-lede">Una conversación breve para conocerte y saber cómo trabajas. Elige el cargo que te interesa y comienza cuando estés listo o lista.</p>
+        <div className="hero-note"><span className="note-dot" />Tus respuestas se guardan a medida que avanzas. Una pregunta a la vez.</div>
+      </div>
+      <div className="hero-art" aria-label="Ilustración abstracta sobre cuidado y atención">
+        <div className="art-ring ring-one" /><div className="art-ring ring-two" />
+        <div className="art-sun" /><div className="art-leaf"><Leaf size={90} strokeWidth={1} /></div>
+        <span className="art-caption">EL CUIDADO<br />ESTÁ EN LOS DETALLES</span>
+        <span className="art-index">01 — 03</span>
+      </div>
+    </section>
+    <section className="roles-section page-enter">
+      <div className="section-heading"><div><Eyebrow>Elige tu camino</Eyebrow><h2>¿Qué cargo te interesa?</h2></div><p>En ambos cargos ayudarás a que cada visita<br className="desktop-only" /> sea una mejor experiencia.</p></div>
+      {isError ? <ErrorPanel message="No pudimos cargar los cargos disponibles." retry={() => refetch()} /> : isLoading ? <div className="role-list"><Skeleton className="h-36" /><Skeleton className="h-36" /></div> : roles.length === 0 ?
+        <div className="empty-state"><span className="empty-icon"><Users size={22} /></span><h3>Por ahora no hay cargos disponibles</h3><p>Vuelve a revisar pronto.</p></div> :
+        <div className="role-list">{roles.map((role, index) => <Link href={`/apply/${role.id}`} className="role-option" key={role.id} data-testid={`link-role-${role.id}`}>
+          <span className="role-number">0{index + 1}</span><span className="role-copy"><strong>{role.id === 'shift_manager' ? 'Encargado/a de turno' : 'Trabajador/a de lavado'}</strong><small>{formatNumber(role.estimatedMinutes)} min · {role.id === 'shift_manager' ? 'Lidera el equipo con atención' : 'Deja cada vehículo impecable'}</small></span>
+          <span className="role-action">Postular <ArrowRight size={17} /></span>
+        </Link>)}</div>}
+    </section>
+    <section className="principles" id="how-it-works">
+      <div className="principle-intro"><Eyebrow>Un proceso claro</Eyebrow><h2>Responde con calma.<br /><em>Queremos saber cómo piensas.</em></h2><p>Valoramos una respuesta honesta más que una respuesta perfecta. Queremos conocer cómo enfrentas situaciones reales del trabajo.</p></div>
+      <div className="principle-items">
+        <article><span>01</span><div><h3>Elige un cargo</h3><p>Cuéntanos a qué puesto quieres postular y comparte algunos datos.</p></div></article>
+        <article><span>02</span><div><h3>Responde a tu manera</h3><p>Verás una pregunta a la vez y tendrás un tiempo claro para responder.</p></div></article>
+        <article><span>03</span><div><h3>Nos pondremos en contacto</h3><p>Nuestro equipo de selección revisará tus respuestas.</p></div></article>
+      </div>
+    </section>
+    <section className="expect-section" id="what-to-expect"><div className="expect-label"><ShieldCheck size={18} /><Eyebrow>Antes de comenzar</Eyebrow></div>
+      <div><h2>Tu información, protegida.<br />El proceso, simple.</h2><p>Usaremos tus datos y respuestas solo para evaluar tu postulación en Ecoclean Car. Puedes completar la evaluación desde un celular o computador; procura tener unos minutos sin interrupciones. No uses inteligencia artificial ni ayuda externa: queremos conocer tus respuestas personales.</p></div>
+      <span className="expect-stamp">EC<br />—<br />2025</span>
+    </section>
+    <footer className="site-footer"><Brand inverse /><span>Cuidamos cada detalle, desde el primer saludo.</span><span>© Ecoclean Car</span></footer>
+  </main>;
+}
+
+function HomeRedirect() {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <div className="auth-loading"><Skeleton className="h-64 w-full max-w-3xl" /></div>;
+  return isSignedIn ? <Redirect to="/admin" /> : <Home />;
+}
+
+type CandidateDetails = { fullName: string; email: string; phone: string; availability: string; salaryExpectation: string; consent: boolean };
+const emptyDetails: CandidateDetails = { fullName: '', email: '', phone: '', availability: '', salaryExpectation: '', consent: false };
+
+function ApplyPage() {
+  const params = useParams<{ role: string }>();
+  const role = params.role;
+  const validRole: AssessmentRole = role === 'shift_manager' ? 'shift_manager' : 'worker';
+  const { data: config, isLoading: configLoading } = useGetAssessmentConfig();
+  const [details, setDetails] = useState<CandidateDetails>(emptyDetails);
+  const [token, setToken] = useState(() => {
+    try { const saved = JSON.parse(localStorage.getItem(TOKEN_STORAGE_KEY) || 'null'); return saved?.role === validRole ? saved.token as string : ''; } catch { return ''; }
+  });
+  const [formError, setFormError] = useState('');
+  const startSession = useStartAssessmentSession();
+  const title = validRole === 'shift_manager' ? 'Encargado/a de turno' : 'Trabajador/a de lavado';
+  const onChange = (key: keyof CandidateDetails, value: string | boolean) => setDetails((previous) => ({ ...previous, [key]: value }));
+  const submit = (event: FormEvent) => {
+    event.preventDefault(); setFormError('');
+    if (details.fullName.trim().length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(details.email)) { setFormError('Ingresa tu nombre y un correo electrónico válido para continuar.'); return; }
+    if (!details.consent) { setFormError('Confirma que podemos usar estos datos para evaluar tu postulación.'); return; }
+    const input: StartAssessmentInput = { ...details, fullName: details.fullName.trim(), email: details.email.trim(), role: validRole };
+    startSession.mutate({ data: input }, { onSuccess: (session) => { localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify({ token: session.token, role: validRole, name: input.fullName })); setToken(session.token); } });
+  };
+  return <div className="candidate-shell">
+    <header className="candidate-header"><Brand /><div className="privacy-chip"><ShieldCheck size={15} /> Postulación segura</div></header>
+    <div className="candidate-back"><Link href="/" className="back-link"><ArrowLeft size={16} /> Ver todos los cargos</Link></div>
+    {!token ? <main className="apply-layout page-enter">
+      <aside className="apply-aside"><Eyebrow>Tu postulación</Eyebrow><h1>{title}</h1><p>Primero te pediremos algunos datos. Después responderás la evaluación, una pregunta a la vez.</p>
+        <div className="aside-meta"><Clock3 size={16} /> Aproximadamente {formatNumber(config?.roles.find((item) => item.id === validRole)?.estimatedMinutes ?? 8)} min</div>
+        <div className="aside-step"><span className="step-active">1</span><span>Tus datos</span><i /><span>2</span><span>Evaluación</span></div>
+      </aside>
+      <form className="candidate-form" onSubmit={submit}>
+        <Eyebrow>01 / Tus datos</Eyebrow><h2>Partamos por conocerte.</h2><p className="form-intro">Con estos datos podremos contactarte sobre tu postulación.</p>
+        <div className="field-grid">
+          <label className="field field-wide">Nombre completo <span className="required">*</span><input data-testid="input-full-name" required autoComplete="name" value={details.fullName} onChange={(event) => onChange('fullName', event.target.value)} placeholder="Nombre y apellido" /></label>
+          <label className="field field-wide">Correo electrónico <span className="required">*</span><input data-testid="input-email" required type="email" autoComplete="email" value={details.email} onChange={(event) => onChange('email', event.target.value)} placeholder="tu@correo.cl" /></label>
+          <label className="field">Teléfono <span className="optional">Opcional</span><input data-testid="input-phone" type="tel" autoComplete="tel" value={details.phone} onChange={(event) => onChange('phone', event.target.value)} placeholder="+56 9 1234 5678" /></label>
+          <label className="field">Disponibilidad <span className="optional">Opcional</span><input data-testid="input-availability" value={details.availability} onChange={(event) => onChange('availability', event.target.value)} placeholder="Días, horarios o fecha de inicio" /></label>
+          <label className="field field-wide">Pretensión de renta líquida mensual <span className="required">*</span><input data-testid="input-salary" required value={details.salaryExpectation} onChange={(event) => onChange('salaryExpectation', event.target.value)} placeholder="Ej.: $xxx.xxx líquidos" /></label>
+        </div>
+        <label className="consent"><input type="checkbox" data-testid="input-consent" checked={details.consent} onChange={(event) => onChange('consent', event.target.checked)} /><span>Autorizo a Ecoclean Car a usar estos datos y mis respuestas para evaluar mi postulación. Confirmo que responderé personalmente, sin IA ni ayuda externa.</span></label>
+        {formError && <p className="inline-error" role="alert">{formError}</p>}
+        {startSession.isError && <ErrorPanel message="No pudimos iniciar la evaluación. Inténtalo nuevamente." />}
+        <p className="form-intro">La carta de recomendación y el certificado de antecedentes se envían por separado a contacto.ecocleancar@gmail.com.</p>
+        <div className="form-footer"><span><ShieldCheck size={15} /> Tus datos solo los verá nuestro equipo de selección.</span><Button type="submit" disabled={startSession.isPending || configLoading} data-testid="button-start-assessment">{startSession.isPending ? 'Preparando…' : 'Continuar a la evaluación'} <ArrowRight size={16} /></Button></div>
+      </form>
+    </main> : <CandidateSession token={token} role={validRole} />}
+    <footer className="candidate-footer">ECOCLEAN CAR <span>·</span> POSTULACIONES</footer>
+  </div>;
+}
+
+function CandidateSession({ token, role }: { token: string; role: AssessmentRole }) {
+  const sessionQuery = useGetAssessmentSession(token, { query: { queryKey: getGetAssessmentSessionQueryKey(token), enabled: !!token, refetchOnWindowFocus: true } });
+  const session = sessionQuery.data;
+  const [answer, setAnswer] = useState('');
+  const [candidateName] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(TOKEN_STORAGE_KEY) || '{}').name || ''; } catch { return ''; }
+  });
+  const [tick, setTick] = useState(Date.now());
+  const [advanceError, setAdvanceError] = useState('');
+  const queryClient = useQueryClient();
+  const saveAnswer = useSaveAssessmentAnswer();
+  const saveAnswerMutate = saveAnswer.mutate;
+  const saveAnswerRef = useRef(saveAnswerMutate);
+  saveAnswerRef.current = saveAnswerMutate;
+  const advance = useAdvanceAssessmentSession();
+  const initialized = useRef<string | null>(null);
+  const lastSent = useRef('');
+  const advancing = useRef(false);
+  useEffect(() => { const handle = window.setInterval(() => setTick(Date.now()), 500); return () => window.clearInterval(handle); }, []);
+  useEffect(() => {
+    if (session && initialized.current !== `${token}:${session.currentQuestionIndex}`) {
+      initialized.current = `${token}:${session.currentQuestionIndex}`;
+      setAnswer(session.answer ?? '');
+      lastSent.current = session.answer ?? '';
+      advancing.current = false;
+    }
+  }, [session, token]);
+  const deadlineMs = session?.deadlineAt ? new Date(session.deadlineAt).getTime() : 0;
+  const serverBase = session?.serverNow ? new Date(session.serverNow).getTime() : Date.now();
+  const left = session?.deadlineAt ? Math.max(0, Math.ceil((deadlineMs - serverBase - Math.max(0, tick - (sessionQuery.dataUpdatedAt || tick))) / 1000)) : 0;
+  const currentId = session?.question?.id;
+  useEffect(() => {
+    if (!session || session.status !== 'in_progress' || !currentId || initialized.current !== `${token}:${session.currentQuestionIndex}`) return;
+    if (answer === lastSent.current || answer.length > 8000) return;
+    const timer = window.setTimeout(() => {
+      saveAnswerRef.current({ token, data: { questionId: currentId, answer } }, {
+        onSuccess: (result) => { lastSent.current = result.answer; },
+      });
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [answer, currentId, session?.currentQuestionIndex, session?.status, token]);
+  const goNext = () => {
+    if (!session?.question || advancing.current) return;
+    setAdvanceError('');
+    advancing.current = true;
+    advance.mutate({ token, data: { questionId: session.question.id, answer: answer.slice(0, 8000) } }, {
+      onSuccess: (next) => {
+        queryClient.setQueryData(getGetAssessmentSessionQueryKey(token), next);
+        initialized.current = null;
+        if (next.status === 'completed') localStorage.removeItem(TOKEN_STORAGE_KEY);
+      },
+      onError: () => {
+        advancing.current = false;
+      setAdvanceError('Estamos verificando el tiempo oficial. Tu respuesta está guardada; inténtalo de nuevo en un momento.');
+        sessionQuery.refetch();
+      },
+    });
+  };
+  useEffect(() => {
+    if (session?.status === 'in_progress' && left <= 0 && session.deadlineAt && !advancing.current) goNext();
+  }, [left, session]);
+  if (sessionQuery.isLoading) return <main className="session-wrap"><Skeleton className="h-[420px]" /></main>;
+  if (sessionQuery.isError || !session) return <main className="session-wrap"><ErrorPanel message="No pudimos recuperar tu evaluación." retry={() => sessionQuery.refetch()} /><Button onClick={() => { localStorage.removeItem(TOKEN_STORAGE_KEY); window.location.reload(); }}>Comenzar de nuevo</Button></main>;
+  if (session.status === 'completed') return <main className="completion-card page-enter"><span className="completion-icon"><Check size={28} /></span><Eyebrow>Evaluación completada</Eyebrow><h1>Gracias{candidateName ? `, ${candidateName}` : ''}.</h1><p>Tus respuestas quedaron registradas para revisión por el equipo de selección de Ecoclean Car. Nos pondremos en contacto si hay una próxima etapa.</p><div className="completion-rule" /><p className="small-muted">Si te solicitaron documentos, envía la carta de recomendación y el certificado de antecedentes a contacto.ecocleancar@gmail.com. Ya puedes cerrar esta página.</p><Link href="/" className="text-link">Volver a Ecoclean Car <ArrowRight size={15} /></Link></main>;
+  const question = session.question;
+  if (!question) return <main className="session-wrap"><ErrorPanel message="Esta evaluación no tiene una pregunta activa." retry={() => sessionQuery.refetch()} /></main>;
+  const minutes = Math.floor(left / 60).toString().padStart(2, '0');
+  const seconds = (left % 60).toString().padStart(2, '0');
+  const progress = Math.min(100, ((session.currentQuestionIndex + 1) / Math.max(session.totalQuestions, 1)) * 100);
+  return <main className="session-wrap page-enter">
+    <div className="session-topline"><div><Eyebrow>Evaluación · <RoleName role={role} /></Eyebrow><h1>Vas bien. Sigue a tu ritmo.</h1></div><div className={`timer ${left < 30 ? 'timer-warn' : ''}`} aria-live="polite" aria-label={`Tiempo restante: ${minutes} minutos y ${seconds} segundos`}><Clock3 size={16} /><span>{minutes}:{seconds}</span><small>restantes</small></div></div>
+    <div className="progress-wrap"><div className="progress-label"><span>Pregunta {formatNumber(session.currentQuestionIndex + 1)} de {formatNumber(session.totalQuestions)}</span><span>{formatNumber(Math.round(progress))}% completado</span></div><div className="progress-track" role="progressbar" aria-label="Avance de la evaluación" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress}%` }} /></div></div>
+    <article className="question-card"><div className="question-heading"><span className="question-number">{String(session.currentQuestionIndex + 1).padStart(2, '0')}</span><div><Eyebrow>Tómate un momento para pensar</Eyebrow><h2>{question.title}</h2></div></div>
+      <p className="question-prompt">{question.prompt}</p>
+      <label className="field answer-field">Tu respuesta<textarea data-testid="input-answer" maxLength={8000} value={answer} onChange={(event) => setAnswer(event.target.value)} placeholder="Escribe tu respuesta aquí. No hay una única respuesta correcta." /><span className="answer-count">{new Intl.NumberFormat('es-CL').format(answer.length)} / 8.000 caracteres</span></label>
+      {advanceError && <p className="inline-error" role="alert">{advanceError}</p>}
+      <div className="question-footer"><span className="save-status"><span className={saveAnswer.isPending ? 'saving-dot' : 'saved-dot'} />{saveAnswer.isPending ? 'Guardando respuesta…' : 'Tu respuesta se guarda automáticamente'}</span>
+        <Button disabled={advance.isPending || left > 0} onClick={goNext} data-testid="button-next-question">{advance.isPending ? 'Guardando…' : left > 0 ? `Podrás continuar en ${minutes}:${seconds}` : session.currentQuestionIndex + 1 === session.totalQuestions ? 'Finalizar evaluación' : 'Siguiente pregunta'} <ArrowRight size={16} /></Button>
+      </div>
+    </article>
+    <div className="session-footnote"><ShieldCheck size={15} /> Esta evaluación es privada y tiene tiempo límite. Al terminar el tiempo, avanzarás a la siguiente pregunta.</div>
+  </main>;
+}
+
+function AdminGuard({ children }: { children: ReactNode }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <div className="auth-loading"><Skeleton className="h-64 w-full max-w-3xl" /></div>;
+  if (!isSignedIn) return <Redirect to="/sign-in" />;
+  return <AdminLayout>{children}</AdminLayout>;
+}
+
+function AdminLayout({ children }: { children: ReactNode }) {
+  const { user } = useUser();
+  const { signOut } = useClerk();
+  const [menuOpen, setMenuOpen] = useState(false);
+  return <div className="admin-shell">
+    <aside className={`admin-sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
+      <Brand inverse />
+      <div className="sidebar-caption eyebrow">Espacio de selección</div>
+      <nav className="sidebar-nav">
+        <Link href="/admin" className="side-link"><FileText size={17} /> Resumen</Link>
+        <Link href="/admin/questions" className="side-link"><Settings2 size={17} /> Preguntas</Link>
+      </nav>
+      <div className="sidebar-bottom"><div className="owner-badge"><span>{user?.firstName?.slice(0, 1) || 'E'}</span><div><strong>{user?.fullName || 'Administración Ecoclean'}</strong><small>Acceso de administración</small></div></div><button className="logout-button" onClick={() => signOut({ redirectUrl: basePath || '/' })} data-testid="button-sign-out"><LogOut size={16} /> Cerrar sesión</button></div>
+    </aside>
+    <div className="admin-main"><header className="admin-topbar"><button className="mobile-menu admin-mobile-menu" aria-label="Abrir menú" onClick={() => setMenuOpen(!menuOpen)}><Menu size={20} /></button><Link href="/" className="crumb-link">Ecoclean Car</Link><ChevronRight size={14} /><span>Panel privado de selección</span><span className="private-mark"><ShieldCheck size={15} /> PRIVADO</span></header>{children}</div>
+  </div>;
+}
+
+function AdminHome() {
+  const overview = useGetAssessmentOverview({ query: { queryKey: getGetAssessmentOverviewQueryKey() } });
+  const submissionsQuery = useListAssessmentSubmissions({ query: { queryKey: getListAssessmentSubmissionsQueryKey() } });
+  const rows = submissionsQuery.data?.submissions ?? overview.data?.recentSubmissions ?? [];
+  return <main className="admin-content page-enter"><div className="admin-heading"><div><Eyebrow>Selección / resumen</Eyebrow><h1>Resumen de evaluaciones</h1><p>Revisa el avance de las postulaciones y las respuestas recibidas.</p></div><Link href="/admin/questions" className="button button-secondary"><Settings2 size={16} /> Administrar preguntas</Link></div>
+    {overview.isError && <ErrorPanel message="No pudimos cargar el resumen de evaluaciones." retry={() => overview.refetch()} />}
+    <section className="stat-grid">
+      {[['Postulaciones recibidas', overview.data?.totalSubmissions, 'Todas las personas postulantes'], ['Completadas', overview.data?.completedSubmissions, 'Listas para revisar'], ['En curso', overview.data?.inProgressSubmissions, 'En evaluación']].map(([label, value, detail], index) =>
+        <article className={`stat-card stat-${index}`} key={String(label)}><span>{String(label)}</span>{overview.isLoading ? <Skeleton className="h-10 w-20" /> : <strong>{typeof value === 'number' ? formatNumber(value) : '—'}</strong>}<small>{String(detail)}</small></article>)}
+    </section>
+    <section className="submission-section"><div className="table-heading"><div><Eyebrow>Actividad de postulaciones</Eyebrow><h2>Postulaciones</h2></div><span className="count-pill">{submissionsQuery.isLoading ? '…' : `${new Intl.NumberFormat('es-CL').format(rows.length)} en total`}</span></div>
+      {submissionsQuery.isError && <ErrorPanel message="No pudimos cargar las postulaciones." retry={() => submissionsQuery.refetch()} />}
+      {submissionsQuery.isLoading ? <div className="table-skeleton"><Skeleton className="h-12" /><Skeleton className="h-12" /><Skeleton className="h-12" /></div> : rows.length === 0 ?
+        <div className="empty-table"><span className="empty-icon"><Users size={22} /></span><h3>Aún no hay postulaciones</h3><p>Las nuevas postulaciones aparecerán aquí cuando lleguen.</p></div> :
+        <div className="submission-table-wrap"><table className="submission-table"><thead><tr><th>Postulante</th><th>Cargo</th><th>Estado</th><th>Fecha de ingreso</th><th>Respuestas</th><th><span className="sr-only">Revisar postulación</span></th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}>
+           <td><strong>{row.fullName}</strong><small>{row.email}</small></td><td><RoleName role={row.role} /></td><td><span className={`status-pill ${row.status}`}><i />{statusLabel(row.status)}</span><small>{notificationLabel(row.notificationStatus)}</small></td><td>{dateLabel(row.createdAt)}</td><td>{new Intl.NumberFormat('es-CL').format(row.answerCount)}</td><td><Link href={`/admin/submissions/${row.id}`} className="review-link" data-testid={`link-review-${row.id}`}>Revisar <ArrowRight size={14} /></Link></td>
+        </tr>)}</tbody></table></div>}
+    </section>
+    <section className="admin-footer-note"><ShieldCheck size={16} /><span>La información de postulantes solo está disponible para administradores con sesión iniciada.</span></section>
+  </main>;
+}
+
+function QuestionsPage() {
+  const questionsQuery = useGetAdminAssessmentQuestions({ query: { queryKey: getGetAdminAssessmentQuestionsQueryKey() } });
+  const saveQuestions = useSaveAdminAssessmentQuestions();
+  const queryClient = useQueryClient();
+  const [role, setRole] = useState<AssessmentRole>('worker');
+  const [questions, setQuestions] = useState<AssessmentQuestion[]>([]);
+  const [savedStamp, setSavedStamp] = useState('');
+  useEffect(() => {
+    if (questionsQuery.data) setQuestions(questionsQuery.data.questions.filter((item) => item.role === role).sort((a, b) => a.position - b.position));
+  }, [questionsQuery.data, role]);
+  const updateQuestion = (id: string, key: keyof AssessmentQuestion, value: string | number | boolean) => setQuestions((list) => list.map((item) => item.id === id ? { ...item, [key]: value } : item));
+  const addQuestion = () => setQuestions((list) => [...list, { id: `new-${Date.now()}`, role, title: '', prompt: '', timeLimitSeconds: 120, position: list.length + 1, active: true }]);
+  const move = (index: number, offset: number) => {
+    const target = index + offset; if (target < 0 || target >= questions.length) return;
+    const copy = [...questions]; [copy[index], copy[target]] = [copy[target], copy[index]];
+    setQuestions(copy.map((question, i) => ({ ...question, position: i + 1 })));
+  };
+  const save = () => {
+    const items = questions.map((item, index) => ({ ...item, position: index + 1 }));
+    saveQuestions.mutate({ data: { role, questions: items } }, {
+      onSuccess: (result) => { queryClient.setQueryData(getGetAdminAssessmentQuestionsQueryKey(), result); setSavedStamp(new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })); },
+    });
+  };
+  return <main className="admin-content page-enter"><div className="admin-heading"><div><Eyebrow>Selección / configuración</Eyebrow><h1>Biblioteca de preguntas</h1><p>Define el contenido y los tiempos de cada evaluación.</p></div><Button onClick={save} disabled={saveQuestions.isPending || questionsQuery.isLoading} data-testid="button-save-questions">{saveQuestions.isPending ? 'Guardando…' : <><Check size={16} /> Guardar cambios</>}</Button></div>
+    <div className="question-toolbar"><div className="role-switch" role="tablist" aria-label="Cargo de la evaluación">{(['worker', 'shift_manager'] as AssessmentRole[]).map((item) => <button key={item} onClick={() => setRole(item)} role="tab" aria-selected={role === item} className={role === item ? 'selected' : ''} data-testid={`tab-${item}`}><RoleName role={item} /></button>)}</div><div className="editor-meta"><span><Clock3 size={15} /> Tiempo por pregunta</span>{savedStamp && <span className="saved-label"><CheckCircle2 size={14} /> Guardado a las {savedStamp}</span>}</div></div>
+    {questionsQuery.isError && <ErrorPanel message="No pudimos cargar la biblioteca de preguntas." retry={() => questionsQuery.refetch()} />}
+    {saveQuestions.isError && <ErrorPanel message="No se guardaron los cambios. Inténtalo nuevamente." />}
+    {questionsQuery.isLoading ? <div className="question-editor-list"><Skeleton className="h-48" /><Skeleton className="h-48" /></div> : questions.length === 0 ? <div className="empty-table"><span className="empty-icon"><FileText size={22} /></span><h3>Este cargo aún no tiene preguntas</h3><p>Agrega una pregunta para comenzar a configurar la evaluación.</p><Button onClick={addQuestion}><Plus size={16} /> Agregar pregunta</Button></div> :
+      <div className="question-editor-list">{questions.map((question, index) => <article className={`editor-card ${!question.active ? 'editor-inactive' : ''}`} key={question.id}>
+        <div className="editor-card-top"><div className="editor-order"><span>{String(index + 1).padStart(2, '0')}</span><span className={`active-tag ${question.active ? 'on' : ''}`}>{question.active ? 'Activa' : 'Oculta'}</span></div><div className="editor-actions"><button aria-label="Mover pregunta hacia arriba" title="Mover pregunta hacia arriba" onClick={() => move(index, -1)} disabled={index === 0} data-testid={`button-move-up-${question.id}`}><ArrowUp size={16} /></button><button aria-label="Mover pregunta hacia abajo" title="Mover pregunta hacia abajo" onClick={() => move(index, 1)} disabled={index === questions.length - 1} data-testid={`button-move-down-${question.id}`}><ArrowDown size={16} /></button><button aria-label={question.active ? 'Ocultar pregunta' : 'Activar pregunta'} title={question.active ? 'Ocultar pregunta' : 'Activar pregunta'} onClick={() => updateQuestion(question.id, 'active', !question.active)} data-testid={`button-toggle-${question.id}`}>{question.active ? <X size={16} /> : <Check size={16} />}</button></div></div>
+        <label className="field">Título de la pregunta<input value={question.title} onChange={(event) => updateQuestion(question.id, 'title', event.target.value)} placeholder="Un título breve para identificarla" data-testid={`input-title-${question.id}`} /></label>
+        <label className="field">Enunciado<textarea value={question.prompt} onChange={(event) => updateQuestion(question.id, 'prompt', event.target.value)} placeholder="¿Qué te gustaría que la persona postulante considere?" data-testid={`input-prompt-${question.id}`} /></label>
+        <div className="editor-bottom"><label className="field time-field">Tiempo disponible<select value={question.timeLimitSeconds} onChange={(event) => updateQuestion(question.id, 'timeLimitSeconds', Number(event.target.value))} data-testid={`select-time-${question.id}`}><option value={60}>1 minuto</option><option value={90}>1 minuto y 30 segundos</option><option value={120}>2 minutos</option><option value={180}>3 minutos</option><option value={240}>4 minutos</option><option value={300}>5 minutos</option></select></label><span className="editor-index">Se muestra como pregunta {index + 1}</span></div>
+      </article>)}</div>}
+    {questions.length > 0 && <button className="add-question" onClick={addQuestion} data-testid="button-add-question"><Plus size={17} /> Agregar otra pregunta</button>}
+    <div className="admin-footer-note"><ShieldCheck size={16} /><span>Los cambios se aplican a las nuevas evaluaciones. Las sesiones activas mantienen sus preguntas originales.</span></div>
+  </main>;
+}
+
+function SubmissionPage() {
+  const [, setLocation] = useLocation();
+  const params = useParams<{ id: string }>();
+  const id = params.id || '';
+  const detailQuery = useGetAssessmentSubmission(id, { query: { enabled: !!id, queryKey: getGetAssessmentSubmissionQueryKey(id) } });
+  const detail = detailQuery.data;
+  if (detailQuery.isLoading) return <main className="admin-content"><Skeleton className="h-44" /><Skeleton className="mt-4 h-64" /></main>;
+  if (detailQuery.isError || !detail) return <main className="admin-content"><ErrorPanel message="No pudimos abrir esta postulación." retry={() => detailQuery.refetch()} /><Button className="button-secondary" onClick={() => setLocation('/admin')}><ArrowLeft size={16} /> Volver a postulaciones</Button></main>;
+  const submission = detail.submission;
+  return <main className="admin-content page-enter"><button className="back-link admin-back" onClick={() => setLocation('/admin')}><ArrowLeft size={16} /> Todas las postulaciones</button>
+    <div className="admin-heading detail-heading"><div><Eyebrow>Revisión de postulación / {dateLabel(submission.createdAt)}</Eyebrow><h1>{submission.fullName}</h1><p>{submission.email}</p></div><span className={`status-pill ${submission.status}`}><i />{statusLabel(submission.status)}</span></div>
+     <section className="candidate-summary"><div><span>Cargo al que postula</span><strong><RoleName role={submission.role} /></strong></div><div><span>Teléfono</span><strong>{detail.phone || 'No informado'}</strong></div><div><span>Disponibilidad</span><strong>{detail.availability || 'No informada'}</strong></div><div><span>Pretensión de renta</span><strong>{detail.salaryExpectation || 'No informada; revisar respuesta de postulación'}</strong></div><div><span>Estado del correo</span><strong>{notificationLabel(submission.notificationStatus)}</strong></div><div><span>Evaluación completada</span><strong>{dateLabel(submission.completedAt)}</strong></div><div><span>Respuestas</span><strong>{new Intl.NumberFormat('es-CL').format(submission.answerCount)}</strong></div></section>
+     <section className="answers-section"><div className="table-heading"><div><Eyebrow>Guía de revisión</Eyebrow><h2>Evalúa conductas observables</h2></div></div><article className="answer-review-card"><p className="review-prompt">Usa la misma escala para todas las personas: 1 = respuesta vaga o que descuida la seguridad, honestidad o calidad; 2 = respuesta adecuada pero incompleta; 3 = respuesta concreta, responsable y equilibrada entre rapidez y calidad.</p><p><strong>Fíjate en:</strong> asumir errores y avisar a tiempo; organizar el trabajo sin saltarse revisiones; escuchar y resolver reclamos con respeto; ofrecer servicios según la necesidad del cliente, sin presión; y cumplir horarios o comunicar problemas con anticipación. Para jefatura, observa además cómo prioriza, distribuye tareas y corrige al equipo.</p><p className="small-muted">Esta guía compara respuestas relacionadas con el trabajo; no es un diagnóstico psicológico ni debe usarse como criterio único de contratación.</p></article></section>
+    <section className="answers-section"><div className="table-heading"><div><Eyebrow>Respuestas de la persona postulante</Eyebrow><h2>Revisión de respuestas</h2></div><span className="count-pill">{new Intl.NumberFormat('es-CL').format(detail.answers.length)} {detail.answers.length === 1 ? 'respuesta' : 'respuestas'}</span></div>
+      {detail.answers.length === 0 ? <div className="empty-table"><h3>Aún no hay respuestas guardadas</h3><p>Las respuestas aparecerán aquí cuando la persona comience la evaluación.</p></div> : detail.answers.map((item, index) => <article className="answer-review-card" key={item.questionId}><div className="answer-review-top"><span className="question-number">{String(index + 1).padStart(2, '0')}</span><div><Eyebrow>Pregunta {index + 1} · {new Intl.NumberFormat('es-CL').format(item.timeSpentSeconds)} s utilizados</Eyebrow><h3>{item.title}</h3></div></div><p className="review-prompt">{item.prompt}</p><div className="candidate-answer">{item.answer || <span className="small-muted">No se ingresó una respuesta.</span>}</div></article>)}
+    </section>
+  </main>;
+}
+
+function ClerkCacheInvalidator() {
+  const { addListener } = useClerk();
+  const client = useQueryClient();
+  const previous = useRef<string | null | undefined>(undefined);
+  useEffect(() => addListener(({ user }) => {
+    const id = user?.id ?? null;
+    if (previous.current !== undefined && previous.current !== id) client.clear();
+    previous.current = id;
+  }), [addListener, client]);
+  return null;
+}
+
+function RoutedPages() {
+  return <>
+    <ClerkCacheInvalidator />
+    <Switch>
+      <Route path="/" component={HomeRedirect} />
+      <Route path="/apply/:role" component={ApplyPage} />
+      <Route path="/admin"><AdminGuard><AdminHome /></AdminGuard></Route>
+      <Route path="/admin/questions"><AdminGuard><QuestionsPage /></AdminGuard></Route>
+      <Route path="/admin/submissions/:id"><AdminGuard><SubmissionPage /></AdminGuard></Route>
+      <Route component={NotFound} />
+    </Switch>
+  </>;
+}
+
+function ClerkRouter() {
+  const [, setLocation] = useLocation();
+  return <ClerkProvider
+    publishableKey={clerkPubKey}
+    proxyUrl={clerkProxyUrl}
+    appearance={appearance}
+    signInUrl={`${basePath}/sign-in`}
+    signUpUrl={`${basePath}/sign-up`}
+    localization={{
+      ...esES,
+      signIn: { start: { title: 'Acceso de administración', subtitle: 'Inicia sesión para revisar las postulaciones de Ecoclean Car.', actionText: '¿Aún no tienes acceso?', actionLink: 'Crear cuenta' } },
+      signUp: { start: { title: 'Crear acceso de administración', subtitle: 'Configura una cuenta para el panel privado de selección.', actionText: '¿Ya tienes una cuenta?', actionLink: 'Inicia sesión' } },
+    }}
+      routerPush={(to: string) => setLocation(stripBase(to))}
+      routerReplace={(to: string) => setLocation(stripBase(to), { replace: true })}
+  >
+    <QueryClientProvider client={queryClient}>
+      <Switch>
+        <Route path="/sign-in/*?"><main className="auth-page"><Brand /><SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} /></main></Route>
+        <Route path="/sign-up/*?"><main className="auth-page"><Brand /><SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} /></main></Route>
+        <Route><RoutedPages /></Route>
+      </Switch>
+    </QueryClientProvider>
+  </ClerkProvider>;
+}
+
+function App() {
+  if (!clerkPubKey) throw new Error('Falta configurar la clave pública de Clerk.');
+  return <WouterRouter base={basePath}><ClerkRouter /></WouterRouter>;
+}
+
+export default App;

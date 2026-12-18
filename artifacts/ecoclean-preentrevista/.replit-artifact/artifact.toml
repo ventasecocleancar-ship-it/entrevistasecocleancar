@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Ecoclean Car · Preentrevista"
+description = "Evaluación en línea para postulantes de Ecoclean Car con preguntas cronometradas, guardado automático, edición de preguntas y notificaciones de respuestas."
+version = "1.0.0"
+id = "artifacts/ecoclean-preentrevista"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19487
+
+[services.development]
+run = "pnpm --filter @workspace/ecoclean-preentrevista run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/ecoclean-preentrevista", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/ecoclean-preentrevista/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19487"
+BASE_PATH = "/"

@@ -1,0 +1,449 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: preinterview
+    description: Public timed assessment sessions
+  - name: admin
+    description: Protected assessment management
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /preinterview/config:
+    get:
+      operationId: getAssessmentConfig
+      tags: [preinterview]
+      summary: Get public role and assessment information
+      responses:
+        "200":
+          description: Public assessment configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicAssessmentConfig"
+  /preinterview/sessions:
+    post:
+      operationId: startAssessmentSession
+      tags: [preinterview]
+      summary: Create a candidate session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartAssessmentInput"
+      responses:
+        "201":
+          description: Assessment session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssessmentSessionState"
+  /preinterview/sessions/{token}:
+    get:
+      operationId: getAssessmentSession
+      tags: [preinterview]
+      summary: Get the current question and saved answer
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Current assessment session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssessmentSessionState"
+        "404":
+          description: Session not found
+  /preinterview/sessions/{token}/answer:
+    patch:
+      operationId: saveAssessmentAnswer
+      tags: [preinterview]
+      summary: Save the candidate's current draft answer
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveAssessmentAnswerInput"
+      responses:
+        "200":
+          description: Draft answer saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedDraftAnswer"
+        "409":
+          description: Question time has expired
+  /preinterview/sessions/{token}/advance:
+    post:
+      operationId: advanceAssessmentSession
+      tags: [preinterview]
+      summary: Advance after the server-side question deadline
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdvanceAssessmentInput"
+      responses:
+        "200":
+          description: Next question or completed session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssessmentSessionState"
+  /admin/assessment/overview:
+    get:
+      operationId: getAssessmentOverview
+      tags: [admin]
+      summary: Get assessment totals and recent submissions
+      responses:
+        "200":
+          description: Overview for the administrator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssessmentOverview"
+  /admin/assessment/questions:
+    get:
+      operationId: getAdminAssessmentQuestions
+      tags: [admin]
+      summary: Get editable questions by role
+      responses:
+        "200":
+          description: Question sets
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminQuestionsResponse"
+    put:
+      operationId: saveAdminAssessmentQuestions
+      tags: [admin]
+      summary: Replace a role's editable question set
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveAdminQuestionsInput"
+      responses:
+        "200":
+          description: Saved question set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminQuestionsResponse"
+  /admin/assessment/submissions:
+    get:
+      operationId: listAssessmentSubmissions
+      tags: [admin]
+      summary: List candidate submissions
+      responses:
+        "200":
+          description: Candidate submission list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSubmissionsResponse"
+  /admin/assessment/submissions/{id}:
+    get:
+      operationId: getAssessmentSubmission
+      tags: [admin]
+      summary: Get one candidate's answers
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Candidate response details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSubmissionDetail"
+        "404":
+          description: Submission not found
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    AssessmentRole:
+      type: string
+      enum: [worker, shift_manager]
+    AssessmentQuestion:
+      type: object
+      properties:
+        id:
+          type: string
+        role:
+          $ref: "#/components/schemas/AssessmentRole"
+        title:
+          type: string
+        prompt:
+          type: string
+        timeLimitSeconds:
+          type: integer
+        position:
+          type: integer
+        active:
+          type: boolean
+      required: [id, role, title, prompt, timeLimitSeconds, position, active]
+    PublicRole:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/AssessmentRole"
+        label:
+          type: string
+        estimatedMinutes:
+          type: integer
+      required: [id, label, estimatedMinutes]
+    PublicAssessmentConfig:
+      type: object
+      properties:
+        title:
+          type: string
+        intro:
+          type: string
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicRole"
+      required: [title, intro, roles]
+    StartAssessmentInput:
+      type: object
+      properties:
+        role:
+          $ref: "#/components/schemas/AssessmentRole"
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 160
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        phone:
+          type: string
+          maxLength: 40
+        availability:
+          type: string
+          maxLength: 500
+        salaryExpectation:
+          type: string
+          minLength: 1
+          maxLength: 120
+        consent:
+          type: boolean
+      required: [role, fullName, email, salaryExpectation, consent]
+    SessionQuestion:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        prompt:
+          type: string
+        timeLimitSeconds:
+          type: integer
+        position:
+          type: integer
+      required: [id, title, prompt, timeLimitSeconds, position]
+    AssessmentSessionState:
+      type: object
+      properties:
+        token:
+          type: string
+        role:
+          $ref: "#/components/schemas/AssessmentRole"
+        status:
+          type: string
+          enum: [in_progress, completed]
+        currentQuestionIndex:
+          type: integer
+        totalQuestions:
+          type: integer
+        question:
+          anyOf:
+            - $ref: "#/components/schemas/SessionQuestion"
+            - type: "null"
+        answer:
+          type: string
+        deadlineAt:
+          type: ["string", "null"]
+          format: date-time
+        serverNow:
+          type: string
+          format: date-time
+      required:
+        [token, role, status, currentQuestionIndex, totalQuestions, question, answer, deadlineAt, serverNow]
+    SaveAssessmentAnswerInput:
+      type: object
+      properties:
+        questionId:
+          type: string
+        answer:
+          type: string
+          maxLength: 8000
+      required: [questionId, answer]
+    SavedDraftAnswer:
+      type: object
+      properties:
+        saved:
+          type: boolean
+        answer:
+          type: string
+      required: [saved, answer]
+    AdvanceAssessmentInput:
+      type: object
+      properties:
+        questionId:
+          type: string
+        answer:
+          type: string
+          maxLength: 8000
+      required: [questionId, answer]
+    AssessmentOverview:
+      type: object
+      properties:
+        totalSubmissions:
+          type: integer
+        completedSubmissions:
+          type: integer
+        inProgressSubmissions:
+          type: integer
+        recentSubmissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminSubmission"
+      required: [totalSubmissions, completedSubmissions, inProgressSubmissions, recentSubmissions]
+    AdminQuestionsResponse:
+      type: object
+      properties:
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssessmentQuestion"
+      required: [questions]
+    SaveAdminQuestionsInput:
+      type: object
+      properties:
+        role:
+          $ref: "#/components/schemas/AssessmentRole"
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssessmentQuestion"
+      required: [role, questions]
+    AdminSubmission:
+      type: object
+      properties:
+        id:
+          type: string
+        fullName:
+          type: string
+        email:
+          type: string
+        role:
+          $ref: "#/components/schemas/AssessmentRole"
+        status:
+          type: string
+          enum: [in_progress, completed]
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: ["string", "null"]
+          format: date-time
+        emailSentAt:
+          type: ["string", "null"]
+          format: date-time
+        notificationStatus:
+          type: string
+          enum: [pending, sending, sent, failed]
+        answerCount:
+          type: integer
+      required: [id, fullName, email, role, status, createdAt, completedAt, emailSentAt, notificationStatus, answerCount]
+    AdminSubmissionsResponse:
+      type: object
+      properties:
+        submissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminSubmission"
+      required: [submissions]
+    AdminAnswer:
+      type: object
+      properties:
+        questionId:
+          type: string
+        title:
+          type: string
+        prompt:
+          type: string
+        answer:
+          type: string
+        timeSpentSeconds:
+          type: integer
+      required: [questionId, title, prompt, answer, timeSpentSeconds]
+    AdminSubmissionDetail:
+      type: object
+      properties:
+        submission:
+          $ref: "#/components/schemas/AdminSubmission"
+        phone:
+          type: ["string", "null"]
+        availability:
+          type: ["string", "null"]
+        salaryExpectation:
+          type: ["string", "null"]
+        answers:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminAnswer"
+      required: [submission, phone, availability, salaryExpectation, answers]
+
