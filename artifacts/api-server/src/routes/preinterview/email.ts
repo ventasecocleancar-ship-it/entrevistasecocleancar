@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ReplitConnectors } from "@replit/connectors-sdk";
 import { and, eq, isNull } from "drizzle-orm";
 import {
@@ -16,6 +17,121 @@ function formatRole(role: AssessmentRole): string {
 
 function encodeHeader(value: string): string {
   return `=?UTF-8?B?${Buffer.from(value, "utf8").toString("base64")}?=`;
+}
+
+export type CandidateDocumentCategory = "recommendation" | "criminalRecord" | "additional";
+
+export type CandidateDocumentAttachment = {
+  category: CandidateDocumentCategory;
+  originalName: string;
+  contentType: string;
+  buffer: Buffer;
+};
+
+const documentCategoryLabels: Record<CandidateDocumentCategory, string> = {
+  recommendation: "Carta de recomendación",
+  criminalRecord: "Certificado de antecedentes",
+  additional: "Archivo adicional",
+};
+
+function wrapBase64(value: string): string {
+  return value.match(/.{1,76}/g)?.join("\r\n") ?? "";
+}
+
+function safeAttachmentFilename(category: CandidateDocumentCategory, originalName: string): string {
+  const extension = originalName.toLowerCase().match(/\.(pdf|jpe?g|png)$/)?.[0] ?? ".bin";
+  const safeBase = originalName
+    .replace(/\.[^.]+$/, "")
+    .replace(/[^\p{L}\p{N}._-]+/gu, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 72) || "documento";
+  return `${documentCategoryLabels[category]} - ${safeBase}${extension}`;
+}
+
+export async function sendCandidateDocumentsEmail({
+  fullName,
+  email,
+  role,
+  sessionId,
+  attachments,
+}: {
+  fullName: string;
+  email: string;
+  role: AssessmentRole;
+  sessionId: string;
+  attachments: CandidateDocumentAttachment[];
+}): Promise<void> {
+  const recipient = process.env.NOTIFICATION_EMAIL?.trim();
+  if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+    throw new Error("La dirección de notificación no está configurada.");
+  }
+
+  const replyTo = process.env.NOTIFICATION_EMAIL?.trim();
+  const boundary = `ecoclean-${randomUUID()}`;
+  const body = [
+    "Documentos adjuntos para una postulación de Ecoclean Car.",
+    "",
+    `Postulante: ${fullName}`,
+    `Cargo: ${formatRole(role)}`,
+    `Correo: ${email}`,
+    `Identificador interno: ${sessionId}`,
+    "",
+    "Archivos:",
+    ...attachments.map((attachment) =>
+      `- ${documentCategoryLabels[attachment.category]}: ${attachment.originalName}`,
+    ),
+    "",
+    "Estos documentos se enviaron desde el formulario de preentrevista.",
+  ].join("\r\n");
+
+  const mimeParts = attachments.map((attachment) => {
+    const filename = safeAttachmentFilename(attachment.category, attachment.originalName);
+    const asciiFilename = filename.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "_");
+    const encodedFilename = encodeURIComponent(filename);
+    return [
+      `--${boundary}`,
+      `Content-Type: ${attachment.contentType}; name="${asciiFilename}"; name*=UTF-8''${encodedFilename}`,
+      `Content-Disposition: attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodedFilename}`,
+      "Content-Transfer-Encoding: base64",
+      "",
+      wrapBase64(attachment.buffer.toString("base64")),
+    ].join("\r\n");
+  });
+
+  const headers = [
+    `To: ${recipient}`,
+    ...(replyTo && replyTo !== recipient ? [`Reply-To: ${replyTo}`] : []),
+    `Subject: ${encodeHeader(`Documentos de postulación Ecoclean Car · ${fullName}`)}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+  ];
+  const message = [
+    ...headers,
+    "",
+    `--${boundary}`,
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: 8bit",
+    "",
+    body,
+    ...mimeParts,
+    `--${boundary}--`,
+    "",
+  ].join("\r\n");
+
+  const response = await connectors.proxy(
+    "google-mail",
+    "/gmail/v1/users/me/messages/send",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ raw: Buffer.from(message, "utf8").toString("base64url") }),
+    },
+  );
+
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Gmail respondió ${response.status}: ${detail.slice(0, 300)}`);
+  }
 }
 
 export async function sendSubmissionNotification(sessionId: string): Promise<void> {

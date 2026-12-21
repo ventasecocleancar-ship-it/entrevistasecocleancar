@@ -55,7 +55,8 @@ export const StartAssessmentSessionBody = zod.object({
   "phone": zod.string().max(startAssessmentSessionBodyPhoneMax).optional(),
   "availability": zod.string().max(startAssessmentSessionBodyAvailabilityMax).optional(),
   "salaryExpectation": zod.string().min(startAssessmentSessionBodySalaryExpectationMin).max(startAssessmentSessionBodySalaryExpectationMax),
-  "consent": zod.boolean()
+  "consent": zod.boolean(),
+  "documentsConsent": zod.boolean().optional()
 })
 
 export const StartAssessmentSessionResponse = zod.object({
@@ -85,6 +86,55 @@ export const GetAssessmentSessionParams = zod.object({
 })
 
 export const GetAssessmentSessionResponse = zod.object({
+  "token": zod.string(),
+  "role": zod.enum(['worker', 'shift_manager']),
+  "status": zod.enum(['in_progress', 'completed']),
+  "currentQuestionIndex": zod.int(),
+  "totalQuestions": zod.int(),
+  "question": zod.union([zod.object({
+  "id": zod.string(),
+  "title": zod.string(),
+  "prompt": zod.string(),
+  "timeLimitSeconds": zod.int(),
+  "position": zod.int()
+}),zod.null()]),
+  "answer": zod.string(),
+  "deadlineAt": zod.coerce.date().nullable(),
+  "serverNow": zod.coerce.date()
+})
+
+
+/**
+ * @summary Send optional candidate documents to the selection email
+ */
+export const SendCandidateDocumentsParams = zod.object({
+  "token": zod.coerce.string()
+})
+
+export const sendCandidateDocumentsBodyAdditionalMax = 2;
+
+
+
+export const SendCandidateDocumentsBody = zod.object({
+  "recommendation": zod.instanceof(Blob).optional(),
+  "criminalRecord": zod.instanceof(Blob).optional(),
+  "additional": zod.array(zod.instanceof(Blob)).max(sendCandidateDocumentsBodyAdditionalMax).optional()
+})
+
+export const SendCandidateDocumentsResponse = zod.object({
+  "sent": zod.boolean(),
+  "attachmentCount": zod.int()
+})
+
+
+/**
+ * @summary Start the first question timer after candidate details and documents
+ */
+export const BeginAssessmentQuestionnaireParams = zod.object({
+  "token": zod.coerce.string()
+})
+
+export const BeginAssessmentQuestionnaireResponse = zod.object({
   "token": zod.string(),
   "role": zod.enum(['worker', 'shift_manager']),
   "status": zod.enum(['in_progress', 'completed']),

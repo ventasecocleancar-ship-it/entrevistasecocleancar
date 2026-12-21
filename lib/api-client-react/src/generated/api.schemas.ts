@@ -58,6 +58,19 @@ export interface StartAssessmentInput {
      */
   salaryExpectation: string;
   consent: boolean;
+  documentsConsent?: boolean;
+}
+
+export interface CandidateDocumentsInput {
+  recommendation?: Blob | File;
+  criminalRecord?: Blob | File;
+  /** @maxItems 2 */
+  additional?: (Blob | File)[];
+}
+
+export interface CandidateDocumentsResult {
+  sent: boolean;
+  attachmentCount: number;
 }
 
 export interface SessionQuestion {

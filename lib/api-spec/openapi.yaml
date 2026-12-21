@@ -78,6 +78,64 @@ paths:
                 $ref: "#/components/schemas/AssessmentSessionState"
         "404":
           description: Session not found
+  /preinterview/sessions/{token}/documents:
+    post:
+      operationId: sendCandidateDocuments
+      tags: [preinterview]
+      summary: Send optional candidate documents to the selection email
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/CandidateDocumentsInput"
+      responses:
+        "200":
+          description: Documents were accepted by Gmail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CandidateDocumentsResult"
+        "400":
+          description: Unsupported, empty, or oversized documents
+        "403":
+          description: Candidate did not consent to email document delivery
+        "404":
+          description: Candidate session not found
+        "409":
+          description: Documents have already been submitted for this session
+        "413":
+          description: Documents exceed the total size limit
+        "502":
+          description: Gmail did not accept the documents
+  /preinterview/sessions/{token}/begin:
+    post:
+      operationId: beginAssessmentQuestionnaire
+      tags: [preinterview]
+      summary: Start the first question timer after candidate details and documents
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Assessment session ready for the first question
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssessmentSessionState"
+        "404":
+          description: Candidate session not found
+        "409":
+          description: Assessment session can no longer be started
   /preinterview/sessions/{token}/answer:
     patch:
       operationId: saveAssessmentAnswer
@@ -300,7 +358,32 @@ components:
           maxLength: 120
         consent:
           type: boolean
+        documentsConsent:
+          type: boolean
       required: [role, fullName, email, salaryExpectation, consent]
+    CandidateDocumentsInput:
+      type: object
+      properties:
+        recommendation:
+          type: string
+          format: binary
+        criminalRecord:
+          type: string
+          format: binary
+        additional:
+          type: array
+          maxItems: 2
+          items:
+            type: string
+            format: binary
+    CandidateDocumentsResult:
+      type: object
+      properties:
+        sent:
+          type: boolean
+        attachmentCount:
+          type: integer
+      required: [sent, attachmentCount]
     SessionQuestion:
       type: object
       properties:

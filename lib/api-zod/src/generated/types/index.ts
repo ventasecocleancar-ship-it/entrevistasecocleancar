@@ -21,6 +21,8 @@ export * from './assessmentQuestion';
 export * from './assessmentRole';
 export * from './assessmentSessionState';
 export * from './assessmentSessionStateStatus';
+export * from './candidateDocumentsInput';
+export * from './candidateDocumentsResult';
 export * from './healthStatus';
 export * from './publicAssessmentConfig';
 export * from './publicRole';

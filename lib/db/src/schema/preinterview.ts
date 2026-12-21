@@ -11,6 +11,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 export type AssessmentRole = "worker" | "shift_manager";
+export type CandidateDocumentsEmailStatus = "not_sent" | "sending" | "sent" | "failed";
 
 export type QuestionSnapshot = {
   id: string;
@@ -53,6 +54,8 @@ export const assessmentSessionsTable = pgTable(
     availability: text("availability"),
     salaryExpectation: text("salary_expectation"),
     consent: boolean("consent").notNull(),
+    documentsConsent: boolean("documents_consent").notNull().default(false),
+  questionnaireStarted: boolean("questionnaire_started").notNull().default(false),
     status: text("status").notNull().default("in_progress"),
     questionSnapshot: jsonb("question_snapshot")
       .$type<QuestionSnapshot[]>()
@@ -69,6 +72,10 @@ export const assessmentSessionsTable = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }),
     emailSentAt: timestamp("email_sent_at", { withTimezone: true }),
     notificationStatus: text("notification_status").notNull().default("pending"),
+    documentsEmailStatus: text("documents_email_status")
+      .$type<CandidateDocumentsEmailStatus>()
+      .notNull()
+      .default("not_sent"),
     notificationLockedAt: timestamp("notification_locked_at", {
       withTimezone: true,
     }),

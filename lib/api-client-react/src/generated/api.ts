@@ -33,6 +33,8 @@ import type {
   AssessmentInvitationResult,
   AssessmentOverview,
   AssessmentSessionState,
+  CandidateDocumentsInput,
+  CandidateDocumentsResult,
   HealthStatus,
   PublicAssessmentConfig,
   SaveAdminQuestionsInput,
@@ -475,6 +477,161 @@ export function useGetAssessmentSession<TData = Awaited<ReturnType<typeof getAss
 
 
 
+
+export const getSendCandidateDocumentsUrl = (token: string,) => {
+
+
+
+
+  return `/api/preinterview/sessions/${token}/documents`
+}
+
+/**
+ * @summary Send optional candidate documents to the selection email
+ */
+export const sendCandidateDocuments = async (token: string,
+    candidateDocumentsInput: CandidateDocumentsInput, options?: Parameters<typeof customFetch>[1]): Promise<CandidateDocumentsResult> => {
+    const formData = new FormData();
+if(candidateDocumentsInput.recommendation !== undefined) {
+ formData.append(`recommendation`, candidateDocumentsInput.recommendation);
+ }
+if(candidateDocumentsInput.criminalRecord !== undefined) {
+ formData.append(`criminalRecord`, candidateDocumentsInput.criminalRecord);
+ }
+if(candidateDocumentsInput.additional !== undefined) {
+ candidateDocumentsInput.additional.forEach(value => formData.append(`additional`, value));
+ }
+
+  return customFetch<CandidateDocumentsResult>(getSendCandidateDocumentsUrl(token),
+  {
+    ...options,
+    method: 'POST'
+    ,
+    body: formData
+  }
+);}
+
+
+
+
+
+export const getSendCandidateDocumentsMutationKey = () => ['sendCandidateDocuments'] as const;
+
+export const getSendCandidateDocumentsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendCandidateDocuments>>, TError,SendCandidateDocumentsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendCandidateDocuments>>, TError,SendCandidateDocumentsMutationVariables, TContext> => {
+
+const mutationKey = getSendCandidateDocumentsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendCandidateDocuments>>, SendCandidateDocumentsMutationVariables> = (props) => {
+          const {token,data} = props ?? {};
+
+          return  sendCandidateDocuments(token,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendCandidateDocumentsMutationResult = NonNullable<Awaited<ReturnType<typeof sendCandidateDocuments>>>
+    export type SendCandidateDocumentsMutationBody = BodyType<CandidateDocumentsInput>
+    export type SendCandidateDocumentsMutationError = ErrorType<void>
+    export type SendCandidateDocumentsMutationVariables = {token: string;data: BodyType<CandidateDocumentsInput>}
+
+    /** @summary Send optional candidate documents to the selection email */
+export const useSendCandidateDocuments = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendCandidateDocuments>>, TError,SendCandidateDocumentsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendCandidateDocuments>>,
+        TError,
+        SendCandidateDocumentsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendCandidateDocumentsMutationOptions(options), queryClient);
+    }
+
+export const getBeginAssessmentQuestionnaireUrl = (token: string,) => {
+
+
+
+
+  return `/api/preinterview/sessions/${token}/begin`
+}
+
+/**
+ * @summary Start the first question timer after candidate details and documents
+ */
+export const beginAssessmentQuestionnaire = async (token: string, options?: Parameters<typeof customFetch>[1]): Promise<AssessmentSessionState> => {
+
+  return customFetch<AssessmentSessionState>(getBeginAssessmentQuestionnaireUrl(token),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getBeginAssessmentQuestionnaireMutationKey = () => ['beginAssessmentQuestionnaire'] as const;
+
+export const getBeginAssessmentQuestionnaireMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof beginAssessmentQuestionnaire>>, TError,BeginAssessmentQuestionnaireMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof beginAssessmentQuestionnaire>>, TError,BeginAssessmentQuestionnaireMutationVariables, TContext> => {
+
+const mutationKey = getBeginAssessmentQuestionnaireMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof beginAssessmentQuestionnaire>>, BeginAssessmentQuestionnaireMutationVariables> = (props) => {
+          const {token} = props ?? {};
+
+          return  beginAssessmentQuestionnaire(token,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type BeginAssessmentQuestionnaireMutationResult = NonNullable<Awaited<ReturnType<typeof beginAssessmentQuestionnaire>>>
+
+    export type BeginAssessmentQuestionnaireMutationError = ErrorType<void>
+    export type BeginAssessmentQuestionnaireMutationVariables = {token: string}
+
+    /** @summary Start the first question timer after candidate details and documents */
+export const useBeginAssessmentQuestionnaire = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof beginAssessmentQuestionnaire>>, TError,BeginAssessmentQuestionnaireMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof beginAssessmentQuestionnaire>>,
+        TError,
+        BeginAssessmentQuestionnaireMutationVariables,
+        TContext
+      > => {
+      return useMutation(getBeginAssessmentQuestionnaireMutationOptions(options), queryClient);
+    }
 
 export const getSaveAssessmentAnswerUrl = (token: string,) => {
 

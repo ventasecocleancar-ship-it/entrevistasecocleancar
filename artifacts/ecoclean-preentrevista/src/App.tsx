@@ -7,7 +7,7 @@ import { shadcn } from '@clerk/themes';
 import { esES } from '@clerk/localizations';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, CheckCircle2, ChevronRight,
-  Clock3, FileText, Leaf, LogOut, Mail, Menu, Plus, RefreshCw, Send, Settings2,
+  Clock3, FileText, Leaf, LogOut, Mail, Menu, Paperclip, Plus, RefreshCw, Send, Settings2,
   ShieldCheck, Users, X,
 } from 'lucide-react';
 import {
@@ -23,12 +23,14 @@ import {
   useGetAssessmentSession,
   useGetAssessmentSubmission,
   useListAssessmentSubmissions,
+  useBeginAssessmentQuestionnaire,
   useSaveAdminAssessmentQuestions,
   useSaveAssessmentAnswer,
+  useSendCandidateDocuments,
   useSendAssessmentInvitation,
   useStartAssessmentSession,
 } from '@workspace/api-client-react';
-import type { AssessmentInvitationInput, AssessmentQuestion, AssessmentRole, StartAssessmentInput } from '@workspace/api-client-react';
+import type { AssessmentInvitationInput, AssessmentQuestion, AssessmentRole, CandidateDocumentsInput, StartAssessmentInput } from '@workspace/api-client-react';
 import { Route, Switch, Link, Redirect, useLocation, useParams, Router as WouterRouter } from 'wouter';
 import NotFound from '@/pages/not-found';
 import './index.css';
@@ -177,6 +179,14 @@ function HomeRedirect() {
 
 type CandidateDetails = { fullName: string; email: string; phone: string; availability: string; salaryExpectation: string; consent: boolean };
 const emptyDetails: CandidateDetails = { fullName: '', email: '', phone: '', availability: '', salaryExpectation: '', consent: false };
+type CandidateDocuments = { recommendation: File | null; criminalRecord: File | null; additional: File[] };
+type PendingAssessment = { token: string; name: string; documentsSent: boolean; stage: 'sending' | 'failed' | 'ready' | 'starting' };
+const MAX_DOCUMENT_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_DOCUMENT_TOTAL_SIZE = 12 * 1024 * 1024;
+
+function candidateDocumentFiles(documents: CandidateDocuments): File[] {
+  return [documents.recommendation, documents.criminalRecord, ...documents.additional].filter((file): file is File => file !== null);
+}
 
 function ApplyPage() {
   const params = useParams<{ role: string }>();
@@ -184,49 +194,139 @@ function ApplyPage() {
   const validRole: AssessmentRole = role === 'shift_manager' ? 'shift_manager' : 'worker';
   const { data: config, isLoading: configLoading } = useGetAssessmentConfig();
   const [details, setDetails] = useState<CandidateDetails>(emptyDetails);
+  const [documents, setDocuments] = useState<CandidateDocuments>({ recommendation: null, criminalRecord: null, additional: [] });
+  const [documentsConsent, setDocumentsConsent] = useState(false);
   const [token, setToken] = useState(() => {
     try { const saved = JSON.parse(localStorage.getItem(TOKEN_STORAGE_KEY) || 'null'); return saved?.role === validRole ? saved.token as string : ''; } catch { return ''; }
   });
+  const [documentsSentForSession, setDocumentsSentForSession] = useState(() => {
+    try { const saved = JSON.parse(localStorage.getItem(TOKEN_STORAGE_KEY) || 'null'); return saved?.role === validRole && saved?.documentsSent === true; } catch { return false; }
+  });
+  const [pendingSession, setPendingSession] = useState<PendingAssessment | null>(null);
   const [formError, setFormError] = useState('');
   const startSession = useStartAssessmentSession();
+  const sendDocuments = useSendCandidateDocuments();
+  const beginQuestionnaire = useBeginAssessmentQuestionnaire();
   const title = validRole === 'shift_manager' ? 'Encargado/a de turno' : 'Trabajador/a de lavado';
   const onChange = (key: keyof CandidateDetails, value: string | boolean) => setDetails((previous) => ({ ...previous, [key]: value }));
-  const submit = (event: FormEvent) => {
-    event.preventDefault(); setFormError('');
+  const selectedFiles = candidateDocumentFiles(documents);
+  const beginPendingAssessment = async (pending: PendingAssessment) => {
+    setFormError('');
+    setPendingSession({ ...pending, stage: 'starting' });
+    try {
+      await beginQuestionnaire.mutateAsync({ token: pending.token });
+      localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify({
+        token: pending.token,
+        role: validRole,
+        name: pending.name,
+        documentsSent: pending.documentsSent,
+      }));
+      setDocumentsSentForSession(pending.documentsSent);
+      setToken(pending.token);
+      setPendingSession(null);
+    } catch {
+      setPendingSession({ ...pending, stage: 'ready' });
+      setFormError('No pudimos iniciar el cronómetro. Tus datos ya están guardados; vuelve a intentar iniciar la evaluación.');
+    }
+  };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setFormError('');
+    if (pendingSession) {
+      if (pendingSession.stage === 'ready') await beginPendingAssessment(pendingSession);
+      return;
+    }
     if (details.fullName.trim().length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(details.email)) { setFormError('Ingresa tu nombre y un correo electrónico válido para continuar.'); return; }
     if (!details.consent) { setFormError('Confirma que podemos usar estos datos para evaluar tu postulación.'); return; }
-    const input: StartAssessmentInput = { ...details, fullName: details.fullName.trim(), email: details.email.trim(), role: validRole };
-    startSession.mutate({ data: input }, { onSuccess: (session) => { localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify({ token: session.token, role: validRole, name: input.fullName })); setToken(session.token); } });
+    if (selectedFiles.some((file) => !/\.(pdf|jpe?g|png)$/i.test(file.name))) { setFormError('Adjunta archivos PDF, JPG o PNG.'); return; }
+    if (selectedFiles.some((file) => file.size === 0)) { setFormError('No puedes adjuntar archivos vacíos.'); return; }
+    if (selectedFiles.some((file) => file.size > MAX_DOCUMENT_FILE_SIZE)) { setFormError('Cada archivo puede pesar hasta 10 MB.'); return; }
+    if (selectedFiles.reduce((total, file) => total + file.size, 0) > MAX_DOCUMENT_TOTAL_SIZE) { setFormError('El tamaño total de los archivos no puede superar 15 MB.'); return; }
+    if (documents.additional.length > 2) { setFormError('Puedes adjuntar hasta dos archivos adicionales.'); return; }
+    if (selectedFiles.length > 0 && !documentsConsent) { setFormError('Autoriza el envío por correo de los documentos adjuntos para continuar.'); return; }
+
+    const input: StartAssessmentInput = {
+      ...details,
+      fullName: details.fullName.trim(),
+      email: details.email.trim(),
+      role: validRole,
+      documentsConsent: selectedFiles.length > 0 && documentsConsent,
+    };
+    try {
+      const session = await startSession.mutateAsync({ data: input });
+      let pending: PendingAssessment = {
+        token: session.token,
+        name: input.fullName,
+        documentsSent: false,
+        stage: selectedFiles.length > 0 ? 'sending' : 'ready',
+      };
+      setPendingSession(pending);
+
+      if (selectedFiles.length > 0) {
+        const documentInput: CandidateDocumentsInput = {
+          ...(documents.recommendation ? { recommendation: documents.recommendation } : {}),
+          ...(documents.criminalRecord ? { criminalRecord: documents.criminalRecord } : {}),
+          ...(documents.additional.length > 0 ? { additional: documents.additional } : {}),
+        };
+        try {
+          await sendDocuments.mutateAsync({ token: session.token, data: documentInput });
+          pending = { ...pending, documentsSent: true, stage: 'ready' };
+          setPendingSession(pending);
+        } catch {
+          setPendingSession({ ...pending, stage: 'failed' });
+          return;
+        }
+      }
+
+      await beginPendingAssessment(pending);
+    } catch {
+      // The mutation exposes the actionable error below.
+    }
   };
   return <div className="candidate-shell">
     <header className="candidate-header"><Brand /><div className="privacy-chip"><ShieldCheck size={15} /> Postulación segura</div></header>
     <div className="candidate-back"><Link href="/" className="back-link"><ArrowLeft size={16} /> Ver todos los cargos</Link></div>
     {!token ? <main className="apply-layout page-enter">
-      <aside className="apply-aside"><Eyebrow>Tu postulación</Eyebrow><h1>{title}</h1><p>Primero te pediremos algunos datos. Después responderás la evaluación, una pregunta a la vez.</p>
+      <aside className="apply-aside"><Eyebrow>Tu postulación</Eyebrow><h1>{title}</h1><p>Primero te pediremos algunos datos y, si quieres, documentos. Después responderás la evaluación, una pregunta a la vez.</p>
         <div className="aside-meta"><Clock3 size={16} /> Aproximadamente {formatNumber(config?.roles.find((item) => item.id === validRole)?.estimatedMinutes ?? 8)} min</div>
         <div className="aside-step"><span className="step-active">1</span><span>Tus datos</span><i /><span>2</span><span>Evaluación</span></div>
       </aside>
       <form className="candidate-form" onSubmit={submit}>
         <Eyebrow>01 / Tus datos</Eyebrow><h2>Partamos por conocerte.</h2><p className="form-intro">Con estos datos podremos contactarte sobre tu postulación.</p>
         <div className="field-grid">
-          <label className="field field-wide">Nombre completo <span className="required">*</span><input data-testid="input-full-name" required autoComplete="name" value={details.fullName} onChange={(event) => onChange('fullName', event.target.value)} placeholder="Nombre y apellido" /></label>
-          <label className="field field-wide">Correo electrónico <span className="required">*</span><input data-testid="input-email" required type="email" autoComplete="email" value={details.email} onChange={(event) => onChange('email', event.target.value)} placeholder="tu@correo.cl" /></label>
-          <label className="field">Teléfono <span className="optional">Opcional</span><input data-testid="input-phone" type="tel" autoComplete="tel" value={details.phone} onChange={(event) => onChange('phone', event.target.value)} placeholder="+56 9 1234 5678" /></label>
-          <label className="field">Disponibilidad <span className="optional">Opcional</span><input data-testid="input-availability" value={details.availability} onChange={(event) => onChange('availability', event.target.value)} placeholder="Días, horarios o fecha de inicio" /></label>
-          <label className="field field-wide">Pretensión de renta líquida mensual <span className="required">*</span><input data-testid="input-salary" required value={details.salaryExpectation} onChange={(event) => onChange('salaryExpectation', event.target.value)} placeholder="Ej.: $xxx.xxx líquidos" /></label>
+          <label className="field field-wide">Nombre completo <span className="required">*</span><input data-testid="input-full-name" required autoComplete="name" disabled={!!pendingSession} value={details.fullName} onChange={(event) => onChange('fullName', event.target.value)} placeholder="Nombre y apellido" /></label>
+          <label className="field field-wide">Correo electrónico <span className="required">*</span><input data-testid="input-email" required type="email" autoComplete="email" disabled={!!pendingSession} value={details.email} onChange={(event) => onChange('email', event.target.value)} placeholder="tu@correo.cl" /></label>
+          <label className="field">Teléfono <span className="optional">Opcional</span><input data-testid="input-phone" type="tel" autoComplete="tel" disabled={!!pendingSession} value={details.phone} onChange={(event) => onChange('phone', event.target.value)} placeholder="+56 9 1234 5678" /></label>
+          <label className="field">Disponibilidad <span className="optional">Opcional</span><input data-testid="input-availability" disabled={!!pendingSession} value={details.availability} onChange={(event) => onChange('availability', event.target.value)} placeholder="Días, horarios o fecha de inicio" /></label>
+          <label className="field field-wide">Pretensión de renta líquida mensual <span className="required">*</span><input data-testid="input-salary" required disabled={!!pendingSession} value={details.salaryExpectation} onChange={(event) => onChange('salaryExpectation', event.target.value)} placeholder="Ej.: $xxx.xxx líquidos" /></label>
         </div>
-        <label className="consent"><input type="checkbox" data-testid="input-consent" checked={details.consent} onChange={(event) => onChange('consent', event.target.checked)} /><span>Autorizo a Ecoclean Car a usar estos datos y mis respuestas para evaluar mi postulación. Confirmo que responderé personalmente, sin IA ni ayuda externa.</span></label>
+        <section className="candidate-documents" aria-labelledby="candidate-documents-title">
+          <div className="candidate-documents-heading"><Paperclip size={17} /><div><h3 id="candidate-documents-title">Documentos opcionales</h3><p>Se enviarán en un correo separado al equipo de selección y no se guardarán en esta plataforma. PDF, JPG o PNG; hasta 10 MB por archivo y 12 MB en total.</p></div></div>
+          <div className="candidate-document-fields">
+            <div className="candidate-document-field"><label className="field">Carta de recomendación <span className="optional">Opcional</span><input key={`recommendation-${documents.recommendation?.name ?? 'empty'}`} data-testid="input-document-recommendation" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={!!pendingSession} onChange={(event) => { const recommendation = event.target.files?.[0] ?? null; setDocuments((previous) => ({ ...previous, recommendation })); setFormError(''); }} /></label>{documents.recommendation && <div className="selected-file-row"><span className="selected-file">{documents.recommendation.name}</span><button type="button" aria-label="Quitar carta de recomendación" data-testid="button-remove-recommendation" disabled={!!pendingSession} onClick={() => { setDocuments((previous) => ({ ...previous, recommendation: null })); setFormError(''); }}><X size={14} /> Quitar</button></div>}</div>
+            <div className="candidate-document-field"><label className="field">Certificado de antecedentes <span className="optional">Opcional</span><input key={`criminal-${documents.criminalRecord?.name ?? 'empty'}`} data-testid="input-document-criminal-record" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={!!pendingSession} onChange={(event) => { const criminalRecord = event.target.files?.[0] ?? null; setDocuments((previous) => ({ ...previous, criminalRecord })); setFormError(''); }} /></label>{documents.criminalRecord && <div className="selected-file-row"><span className="selected-file">{documents.criminalRecord.name}</span><button type="button" aria-label="Quitar certificado de antecedentes" data-testid="button-remove-criminal-record" disabled={!!pendingSession} onClick={() => { setDocuments((previous) => ({ ...previous, criminalRecord: null })); setFormError(''); }}><X size={14} /> Quitar</button></div>}</div>
+            <div className="candidate-document-field field-wide"><label className="field">Otros documentos <span className="optional">Hasta 2 archivos</span><input data-testid="input-document-additional" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={!!pendingSession} onChange={(event) => { setDocuments((previous) => ({ ...previous, additional: Array.from(event.target.files ?? []) })); setFormError(''); }} /></label>{documents.additional.map((file, index) => <div className="selected-file-row" key={`${file.name}-${index}`}><span className="selected-file">{file.name}</span><button type="button" aria-label={`Quitar ${file.name}`} data-testid={`button-remove-additional-${index}`} disabled={!!pendingSession} onClick={() => { setDocuments((previous) => ({ ...previous, additional: previous.additional.filter((_, itemIndex) => itemIndex !== index) })); setFormError(''); }}><X size={14} /> Quitar</button></div>)}</div>
+          </div>
+          {selectedFiles.length > 0 && <label className="consent document-consent"><input type="checkbox" data-testid="input-document-consent" checked={documentsConsent} disabled={!!pendingSession} onChange={(event) => setDocumentsConsent(event.target.checked)} /><span>Autorizo a Ecoclean Car a enviar estos documentos por correo al equipo de selección.</span></label>}
+        </section>
+        <label className="consent"><input type="checkbox" data-testid="input-consent" checked={details.consent} disabled={!!pendingSession} onChange={(event) => onChange('consent', event.target.checked)} /><span>Autorizo a Ecoclean Car a usar mis datos y respuestas para evaluar mi postulación. Confirmo que responderé personalmente, sin IA ni ayuda externa.</span></label>
         {formError && <p className="inline-error" role="alert">{formError}</p>}
         {startSession.isError && <ErrorPanel message="No pudimos iniciar la evaluación. Inténtalo nuevamente." />}
-        <p className="form-intro">La carta de recomendación y el certificado de antecedentes se envían por separado a contacto.ecocleancar@gmail.com.</p>
-        <div className="form-footer"><span><ShieldCheck size={15} /> Tus datos solo los verá nuestro equipo de selección.</span><Button type="submit" disabled={startSession.isPending || configLoading} data-testid="button-start-assessment">{startSession.isPending ? 'Preparando…' : 'Continuar a la evaluación'} <ArrowRight size={16} /></Button></div>
+        <div className="form-footer"><span><ShieldCheck size={15} /> Los datos y documentos solo se comparten con selección.</span>
+          {!pendingSession ? <Button type="submit" disabled={startSession.isPending || sendDocuments.isPending || beginQuestionnaire.isPending || configLoading} data-testid="button-start-assessment">{startSession.isPending ? 'Preparando…' : sendDocuments.isPending ? 'Enviando documentos…' : beginQuestionnaire.isPending ? 'Iniciando cronómetro…' : 'Continuar a la evaluación'} <ArrowRight size={16} /></Button> :
+            <div className={`document-flow-status ${pendingSession.stage === 'failed' ? 'failed' : ''}`} role={pendingSession.stage === 'failed' ? 'alert' : 'status'} data-testid="status-document-delivery">
+              <span>{pendingSession.stage === 'sending' ? 'Enviando documentos por correo…' : pendingSession.stage === 'starting' ? 'Iniciando el cronómetro…' : pendingSession.stage === 'failed' ? 'No se confirmó el envío. Puedes continuar sin adjuntos; el equipo te contactará si necesita los documentos.' : pendingSession.documentsSent ? 'Documentos enviados. La evaluación está lista para comenzar.' : 'Tus datos están listos. La evaluación está lista para comenzar.'}</span>
+              {pendingSession.stage === 'failed' && <Button type="button" onClick={() => void beginPendingAssessment({ ...pendingSession, documentsSent: false, stage: 'ready' })} disabled={beginQuestionnaire.isPending} data-testid="button-continue-without-documents">Continuar sin adjuntos</Button>}
+              {pendingSession.stage === 'ready' && <Button type="button" onClick={() => void beginPendingAssessment(pendingSession)} disabled={beginQuestionnaire.isPending} data-testid="button-begin-assessment">Iniciar evaluación</Button>}
+            </div>}
+        </div>
       </form>
-    </main> : <CandidateSession token={token} role={validRole} />}
+    </main> : <CandidateSession token={token} role={validRole} documentsSent={documentsSentForSession} />}
     <footer className="candidate-footer">ECOCLEAN CAR <span>·</span> POSTULACIONES</footer>
   </div>;
 }
 
-function CandidateSession({ token, role }: { token: string; role: AssessmentRole }) {
+function CandidateSession({ token, role, documentsSent = false }: { token: string; role: AssessmentRole; documentsSent?: boolean }) {
   const sessionQuery = useGetAssessmentSession(token, { query: { queryKey: getGetAssessmentSessionQueryKey(token), enabled: !!token, refetchOnWindowFocus: true } });
   const session = sessionQuery.data;
   const [answer, setAnswer] = useState('');
@@ -290,7 +390,7 @@ function CandidateSession({ token, role }: { token: string; role: AssessmentRole
   }, [left, session]);
   if (sessionQuery.isLoading) return <main className="session-wrap"><Skeleton className="h-[420px]" /></main>;
   if (sessionQuery.isError || !session) return <main className="session-wrap"><ErrorPanel message="No pudimos recuperar tu evaluación." retry={() => sessionQuery.refetch()} /><Button onClick={() => { localStorage.removeItem(TOKEN_STORAGE_KEY); window.location.reload(); }}>Comenzar de nuevo</Button></main>;
-  if (session.status === 'completed') return <main className="completion-card page-enter"><span className="completion-icon"><Check size={28} /></span><Eyebrow>Evaluación completada</Eyebrow><h1>Gracias{candidateName ? `, ${candidateName}` : ''}.</h1><p>Tus respuestas quedaron registradas para revisión por el equipo de selección de Ecoclean Car. Nos pondremos en contacto si hay una próxima etapa.</p><div className="completion-rule" /><p className="small-muted">Si te solicitaron documentos, envía la carta de recomendación y el certificado de antecedentes a contacto.ecocleancar@gmail.com. Ya puedes cerrar esta página.</p><Link href="/" className="text-link">Volver a Ecoclean Car <ArrowRight size={15} /></Link></main>;
+  if (session.status === 'completed') return <main className="completion-card page-enter"><span className="completion-icon"><Check size={28} /></span><Eyebrow>Evaluación completada</Eyebrow><h1>Gracias{candidateName ? `, ${candidateName}` : ''}.</h1><p>Tus respuestas quedaron registradas para revisión por el equipo de selección de Ecoclean Car. Nos pondremos en contacto si hay una próxima etapa.</p><div className="completion-rule" /><p className="small-muted">{documentsSent ? 'Los documentos adjuntos ya fueron enviados al equipo de selección.' : 'Si te solicitaron documentos, puedes enviarlos a contacto.ecocleancar@gmail.com.'} Ya puedes cerrar esta página.</p><Link href="/" className="text-link">Volver a Ecoclean Car <ArrowRight size={15} /></Link></main>;
   const question = session.question;
   if (!question) return <main className="session-wrap"><ErrorPanel message="Esta evaluación no tiene una pregunta activa." retry={() => sessionQuery.refetch()} /></main>;
   const minutes = Math.floor(left / 60).toString().padStart(2, '0');
@@ -298,6 +398,7 @@ function CandidateSession({ token, role }: { token: string; role: AssessmentRole
   const progress = Math.min(100, ((session.currentQuestionIndex + 1) / Math.max(session.totalQuestions, 1)) * 100);
   return <main className="session-wrap page-enter">
     <div className="session-topline"><div><Eyebrow>Evaluación · <RoleName role={role} /></Eyebrow><h1>Vas bien. Sigue a tu ritmo.</h1></div><div className={`timer ${left < 30 ? 'timer-warn' : ''}`} aria-live="polite" aria-label={`Tiempo restante: ${minutes} minutos y ${seconds} segundos`}><Clock3 size={16} /><span>{minutes}:{seconds}</span><small>restantes</small></div></div>
+    {documentsSent && <div className="documents-sent-notice" role="status" data-testid="status-documents-sent"><CheckCircle2 size={15} /> Tus documentos se enviaron al equipo de selección.</div>}
     <div className="progress-wrap"><div className="progress-label"><span>Pregunta {formatNumber(session.currentQuestionIndex + 1)} de {formatNumber(session.totalQuestions)}</span><span>{formatNumber(Math.round(progress))}% completado</span></div><div className="progress-track" role="progressbar" aria-label="Avance de la evaluación" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress}%` }} /></div></div>
     <article className="question-card"><div className="question-heading"><span className="question-number">{String(session.currentQuestionIndex + 1).padStart(2, '0')}</span><div><Eyebrow>Tómate un momento para pensar</Eyebrow><h2>{question.title}</h2></div></div>
       <p className="question-prompt">{question.prompt}</p>

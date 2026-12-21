@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
+import { extname } from "node:path";
 import { Router, type IRouter } from "express";
+import multer, { MulterError } from "multer";
 import {
   and,
   asc,
@@ -12,6 +14,10 @@ import {
   AdvanceAssessmentSessionResponse,
   AdvanceAssessmentSessionBody,
   AdvanceAssessmentSessionParams,
+  BeginAssessmentQuestionnaireParams,
+  BeginAssessmentQuestionnaireResponse,
+  SendCandidateDocumentsParams,
+  SendCandidateDocumentsResponse,
   GetAdminAssessmentQuestionsResponse,
   GetAssessmentConfigResponse,
   GetAssessmentOverviewResponse,
@@ -37,18 +43,76 @@ import {
   db,
 } from "@workspace/db";
 import type {
+  CandidateDocumentsEmailStatus,
   AssessmentRole,
   QuestionSnapshot,
 } from "@workspace/db";
 import { requireAssessmentAdmin } from "./adminAuth";
 import { DEFAULT_QUESTIONS } from "./defaults";
-import { sendCandidateInvitationEmail, sendSubmissionNotification } from "./email";
+import {
+  sendCandidateDocumentsEmail,
+  sendCandidateInvitationEmail,
+  sendSubmissionNotification,
+  type CandidateDocumentAttachment,
+  type CandidateDocumentCategory,
+} from "./email";
 
 const router: IRouter = Router();
 const adminRouter: IRouter = Router();
+const candidateDocumentsUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 4, fields: 0 },
+}).fields([
+  { name: "recommendation", maxCount: 1 },
+  { name: "criminalRecord", maxCount: 1 },
+  { name: "additional", maxCount: 2 },
+]);
+
+const documentCategoryLabels: Record<CandidateDocumentCategory, string> = {
+  recommendation: "Carta de recomendación",
+  criminalRecord: "Certificado de antecedentes",
+  additional: "Archivo adicional",
+};
+
+function parseCandidateDocuments(req: Parameters<typeof candidateDocumentsUpload>[0], res: Parameters<typeof candidateDocumentsUpload>[1], next: Parameters<typeof candidateDocumentsUpload>[2]): void {
+  candidateDocumentsUpload(req, res, (error) => {
+    if (!error) {
+      next();
+      return;
+    }
+    if (error instanceof MulterError) {
+      const status = error.code === "LIMIT_FILE_SIZE" || error.code === "LIMIT_FILE_COUNT" ? 413 : 400;
+      res.status(status).json({
+        error: status === 413
+          ? "Cada archivo puede pesar hasta 10 MB y se permiten hasta cuatro archivos."
+          : "No pudimos leer los archivos seleccionados.",
+      });
+      return;
+    }
+    next(error);
+  });
+}
 
 function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
+}
+
+function detectCandidateDocumentContentType(file: Express.Multer.File): string | null {
+  const extension = extname(file.originalname).toLowerCase();
+  if (extension === ".pdf") {
+    return file.buffer.subarray(0, 5).toString("ascii") === "%PDF-" ? "application/pdf" : null;
+  }
+  if ([".jpg", ".jpeg"].includes(extension)) {
+    return file.buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+      ? "image/jpeg"
+      : null;
+  }
+  if (extension === ".png") {
+    return file.buffer.subarray(0, 8).equals(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    ) ? "image/png" : null;
+  }
+  return null;
 }
 
 function validRole(value: string): value is AssessmentRole {
@@ -390,6 +454,7 @@ router.post("/preinterview/sessions", async (req, res): Promise<void> => {
       availability: parsed.data.availability?.trim() || null,
       salaryExpectation: parsed.data.salaryExpectation?.trim() || null,
       consent: parsed.data.consent,
+      documentsConsent: parsed.data.documentsConsent ?? false,
       questionSnapshot: snapshots,
       currentQuestionStartedAt: new Date(),
     })
@@ -397,6 +462,168 @@ router.post("/preinterview/sessions", async (req, res): Promise<void> => {
 
   const state = await stateForSession(session, token);
   res.status(201).json(StartAssessmentSessionResponse.parse(state));
+});
+
+router.post(
+  "/preinterview/sessions/:token/documents",
+  async (req, res, next): Promise<void> => {
+    const parsed = SendCandidateDocumentsParams.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ error: "El enlace de postulación no es válido." });
+      return;
+    }
+    const [session] = await db
+      .select()
+      .from(assessmentSessionsTable)
+      .where(eq(assessmentSessionsTable.tokenHash, tokenHash(parsed.data.token)))
+      .limit(1);
+    if (!session) {
+      res.status(404).json({ error: "No se encontró la postulación." });
+      return;
+    }
+    if (
+      session.status !== "in_progress" ||
+      session.currentQuestionIndex !== 0 ||
+      session.questionnaireStarted
+    ) {
+      res.status(409).json({ error: "Los documentos solo se pueden enviar antes de comenzar las preguntas." });
+      return;
+    }
+    if (!session.documentsConsent) {
+      res.status(403).json({ error: "La persona postulante no autorizó enviar documentos por correo." });
+      return;
+    }
+    if (session.documentsEmailStatus !== "not_sent") {
+      res.status(409).json({ error: "Ya se intentó enviar documentos para esta postulación." });
+      return;
+    }
+    res.locals.candidateSession = session;
+    next();
+  },
+  parseCandidateDocuments,
+  async (req, res): Promise<void> => {
+    const session = res.locals.candidateSession as typeof assessmentSessionsTable.$inferSelect;
+    const uploaded = (req.files ?? {}) as Record<string, Express.Multer.File[] | undefined>;
+    const categorizedFiles = (Object.keys(documentCategoryLabels) as CandidateDocumentCategory[])
+      .flatMap((category) => (uploaded[category] ?? []).map((file) => ({ category, file })));
+
+    if (categorizedFiles.length === 0) {
+      res.status(400).json({ error: "Selecciona al menos un archivo para enviarlo." });
+      return;
+    }
+    if (categorizedFiles.reduce((total, item) => total + item.file.size, 0) > 12 * 1024 * 1024) {
+      res.status(413).json({ error: "El tamaño total de los archivos no puede superar 12 MB." });
+      return;
+    }
+    if (categorizedFiles.some(({ file }) => file.size === 0 || !detectCandidateDocumentContentType(file))) {
+      res.status(400).json({ error: "Adjunta archivos PDF, JPG o PNG válidos." });
+      return;
+    }
+    const attachments: CandidateDocumentAttachment[] = categorizedFiles.map(({ category, file }) => ({
+      category,
+      originalName: file.originalname,
+      contentType: detectCandidateDocumentContentType(file) ?? "application/octet-stream",
+      buffer: file.buffer,
+    }));
+
+    const [claim] = await db
+      .update(assessmentSessionsTable)
+      .set({ documentsEmailStatus: "sending" satisfies CandidateDocumentsEmailStatus })
+      .where(
+        and(
+          eq(assessmentSessionsTable.id, session.id),
+          eq(assessmentSessionsTable.status, "in_progress"),
+          eq(assessmentSessionsTable.currentQuestionIndex, 0),
+          eq(assessmentSessionsTable.questionnaireStarted, false),
+          eq(assessmentSessionsTable.documentsEmailStatus, "not_sent"),
+        ),
+      )
+      .returning({ id: assessmentSessionsTable.id });
+    if (!claim) {
+      res.status(409).json({ error: "Ya se intentó enviar documentos para esta postulación." });
+      return;
+    }
+
+    try {
+      await sendCandidateDocumentsEmail({
+        fullName: session.fullName,
+        email: session.email,
+        role: session.role,
+        sessionId: session.id,
+        attachments,
+      });
+      await db
+        .update(assessmentSessionsTable)
+        .set({
+          documentsEmailStatus: "sent",
+          currentQuestionStartedAt: new Date(),
+        })
+        .where(eq(assessmentSessionsTable.id, session.id));
+      res.json(SendCandidateDocumentsResponse.parse({
+        sent: true,
+        attachmentCount: attachments.length,
+      }));
+    } catch (error) {
+      await db
+        .update(assessmentSessionsTable)
+        .set({
+          documentsEmailStatus: "failed",
+          currentQuestionStartedAt: new Date(),
+        })
+        .where(eq(assessmentSessionsTable.id, session.id));
+      req.log.error({
+        sessionId: session.id,
+        errorType: error instanceof Error ? error.name : "unknown",
+      }, "Candidate documents email failed");
+      res.status(502).json({
+        error: "No pudimos confirmar el envío de los documentos. Puedes continuar y enviarlos por correo aparte.",
+      });
+    }
+  },
+);
+
+router.post("/preinterview/sessions/:token/begin", async (req, res): Promise<void> => {
+  const parsed = BeginAssessmentQuestionnaireParams.safeParse(req.params);
+  if (!parsed.success) {
+    res.status(400).json({ error: "El enlace de postulación no es válido." });
+    return;
+  }
+  const [session] = await db
+    .select()
+    .from(assessmentSessionsTable)
+    .where(eq(assessmentSessionsTable.tokenHash, tokenHash(parsed.data.token)))
+    .limit(1);
+  if (!session) {
+    res.status(404).json({ error: "No se encontró la evaluación." });
+    return;
+  }
+  if (session.status !== "in_progress" || session.currentQuestionIndex !== 0) {
+    res.status(409).json({ error: "Esta evaluación ya comenzó y no se puede reiniciar." });
+    return;
+  }
+  if (session.questionnaireStarted) {
+    const state = await stateForSession(session, parsed.data.token);
+    res.json(BeginAssessmentQuestionnaireResponse.parse(state));
+    return;
+  }
+  const [started] = await db
+    .update(assessmentSessionsTable)
+    .set({ currentQuestionStartedAt: new Date(), questionnaireStarted: true })
+    .where(
+      and(
+        eq(assessmentSessionsTable.id, session.id),
+        eq(assessmentSessionsTable.status, "in_progress"),
+        eq(assessmentSessionsTable.currentQuestionIndex, 0),
+        eq(assessmentSessionsTable.questionnaireStarted, false),
+      ),
+    )
+    .returning();
+  if (!started) {
+    res.status(409).json({ error: "Esta evaluación ya comenzó y no se puede reiniciar." });
+    return;
+  }
+  const state = await stateForSession(started, parsed.data.token);
+  res.json(BeginAssessmentQuestionnaireResponse.parse(state));
 });
 
 router.get("/preinterview/sessions/:token", async (req, res): Promise<void> => {
