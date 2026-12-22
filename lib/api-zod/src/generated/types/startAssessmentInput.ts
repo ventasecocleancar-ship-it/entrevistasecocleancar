@@ -26,5 +26,5 @@ export interface StartAssessmentInput {
      */
   salaryExpectation: string;
   consent: boolean;
-  documentsConsent?: boolean;
+  documentsConsent: boolean;
 }

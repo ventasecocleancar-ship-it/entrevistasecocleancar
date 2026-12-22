@@ -56,7 +56,7 @@ export const StartAssessmentSessionBody = zod.object({
   "availability": zod.string().max(startAssessmentSessionBodyAvailabilityMax).optional(),
   "salaryExpectation": zod.string().min(startAssessmentSessionBodySalaryExpectationMin).max(startAssessmentSessionBodySalaryExpectationMax),
   "consent": zod.boolean(),
-  "documentsConsent": zod.boolean().optional()
+  "documentsConsent": zod.boolean()
 })
 
 export const StartAssessmentSessionResponse = zod.object({
@@ -105,7 +105,7 @@ export const GetAssessmentSessionResponse = zod.object({
 
 
 /**
- * @summary Send optional candidate documents to the selection email
+ * @summary Send required candidate documents to the selection email
  */
 export const SendCandidateDocumentsParams = zod.object({
   "token": zod.coerce.string()
@@ -116,8 +116,8 @@ export const sendCandidateDocumentsBodyAdditionalMax = 2;
 
 
 export const SendCandidateDocumentsBody = zod.object({
-  "recommendation": zod.instanceof(Blob).optional(),
-  "criminalRecord": zod.instanceof(Blob).optional(),
+  "recommendation": zod.instanceof(Blob),
+  "criminalRecord": zod.instanceof(Blob),
   "additional": zod.array(zod.instanceof(Blob)).max(sendCandidateDocumentsBodyAdditionalMax).optional()
 })
 

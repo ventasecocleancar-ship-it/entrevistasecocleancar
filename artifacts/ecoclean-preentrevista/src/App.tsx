@@ -241,16 +241,18 @@ function ApplyPage() {
     if (selectedFiles.some((file) => !/\.(pdf|jpe?g|png)$/i.test(file.name))) { setFormError('Adjunta archivos PDF, JPG o PNG.'); return; }
     if (selectedFiles.some((file) => file.size === 0)) { setFormError('No puedes adjuntar archivos vacíos.'); return; }
     if (selectedFiles.some((file) => file.size > MAX_DOCUMENT_FILE_SIZE)) { setFormError('Cada archivo puede pesar hasta 10 MB.'); return; }
-    if (selectedFiles.reduce((total, file) => total + file.size, 0) > MAX_DOCUMENT_TOTAL_SIZE) { setFormError('El tamaño total de los archivos no puede superar 15 MB.'); return; }
+    if (!documents.recommendation) { setFormError('Adjunta tu carta de recomendación para continuar.'); return; }
+    if (!documents.criminalRecord) { setFormError('Adjunta tu certificado de antecedentes para continuar.'); return; }
+    if (selectedFiles.reduce((total, file) => total + file.size, 0) > MAX_DOCUMENT_TOTAL_SIZE) { setFormError('El tamaño total de los archivos no puede superar 12 MB.'); return; }
     if (documents.additional.length > 2) { setFormError('Puedes adjuntar hasta dos archivos adicionales.'); return; }
-    if (selectedFiles.length > 0 && !documentsConsent) { setFormError('Autoriza el envío por correo de los documentos adjuntos para continuar.'); return; }
+    if (!documentsConsent) { setFormError('Autoriza el envío por correo de la carta y el certificado para continuar.'); return; }
 
     const input: StartAssessmentInput = {
       ...details,
       fullName: details.fullName.trim(),
       email: details.email.trim(),
       role: validRole,
-      documentsConsent: selectedFiles.length > 0 && documentsConsent,
+      documentsConsent: true,
     };
     try {
       const session = await startSession.mutateAsync({ data: input });
@@ -258,24 +260,22 @@ function ApplyPage() {
         token: session.token,
         name: input.fullName,
         documentsSent: false,
-        stage: selectedFiles.length > 0 ? 'sending' : 'ready',
+        stage: 'sending',
       };
       setPendingSession(pending);
 
-      if (selectedFiles.length > 0) {
-        const documentInput: CandidateDocumentsInput = {
-          ...(documents.recommendation ? { recommendation: documents.recommendation } : {}),
-          ...(documents.criminalRecord ? { criminalRecord: documents.criminalRecord } : {}),
-          ...(documents.additional.length > 0 ? { additional: documents.additional } : {}),
-        };
-        try {
-          await sendDocuments.mutateAsync({ token: session.token, data: documentInput });
-          pending = { ...pending, documentsSent: true, stage: 'ready' };
-          setPendingSession(pending);
-        } catch {
-          setPendingSession({ ...pending, stage: 'failed' });
-          return;
-        }
+      const documentInput: CandidateDocumentsInput = {
+        recommendation: documents.recommendation,
+        criminalRecord: documents.criminalRecord,
+        ...(documents.additional.length > 0 ? { additional: documents.additional } : {}),
+      };
+      try {
+        await sendDocuments.mutateAsync({ token: session.token, data: documentInput });
+        pending = { ...pending, documentsSent: true, stage: 'ready' };
+        setPendingSession(pending);
+      } catch {
+        setPendingSession({ ...pending, stage: 'failed' });
+        return;
       }
 
       await beginPendingAssessment(pending);
@@ -287,7 +287,7 @@ function ApplyPage() {
     <header className="candidate-header"><Brand /><div className="privacy-chip"><ShieldCheck size={15} /> Postulación segura</div></header>
     <div className="candidate-back"><Link href="/" className="back-link"><ArrowLeft size={16} /> Ver todos los cargos</Link></div>
     {!token ? <main className="apply-layout page-enter">
-      <aside className="apply-aside"><Eyebrow>Tu postulación</Eyebrow><h1>{title}</h1><p>Primero te pediremos algunos datos y, si quieres, documentos. Después responderás la evaluación, una pregunta a la vez.</p>
+      <aside className="apply-aside"><Eyebrow>Tu postulación</Eyebrow><h1>{title}</h1><p>Primero te pediremos tus datos y documentos obligatorios. Después responderás la evaluación, una pregunta a la vez.</p>
         <div className="aside-meta"><Clock3 size={16} /> Aproximadamente {formatNumber(config?.roles.find((item) => item.id === validRole)?.estimatedMinutes ?? 8)} min</div>
         <div className="aside-step"><span className="step-active">1</span><span>Tus datos</span><i /><span>2</span><span>Evaluación</span></div>
       </aside>
@@ -301,22 +301,21 @@ function ApplyPage() {
           <label className="field field-wide">Pretensión de renta líquida mensual <span className="required">*</span><input data-testid="input-salary" required disabled={!!pendingSession} value={details.salaryExpectation} onChange={(event) => onChange('salaryExpectation', event.target.value)} placeholder="Ej.: $xxx.xxx líquidos" /></label>
         </div>
         <section className="candidate-documents" aria-labelledby="candidate-documents-title">
-          <div className="candidate-documents-heading"><Paperclip size={17} /><div><h3 id="candidate-documents-title">Documentos opcionales</h3><p>Se enviarán en un correo separado al equipo de selección y no se guardarán en esta plataforma. PDF, JPG o PNG; hasta 10 MB por archivo y 12 MB en total.</p></div></div>
+          <div className="candidate-documents-heading"><Paperclip size={17} /><div><h3 id="candidate-documents-title">Documentos requeridos</h3><p>La carta de recomendación y el certificado de antecedentes son obligatorios. Se enviarán por correo al equipo de selección y no se guardarán en esta plataforma. PDF, JPG o PNG; hasta 10 MB por archivo y 12 MB en total. Los archivos adicionales son opcionales.</p></div></div>
           <div className="candidate-document-fields">
-            <div className="candidate-document-field"><label className="field">Carta de recomendación <span className="optional">Opcional</span><input key={`recommendation-${documents.recommendation?.name ?? 'empty'}`} data-testid="input-document-recommendation" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={!!pendingSession} onChange={(event) => { const recommendation = event.target.files?.[0] ?? null; setDocuments((previous) => ({ ...previous, recommendation })); setFormError(''); }} /></label>{documents.recommendation && <div className="selected-file-row"><span className="selected-file">{documents.recommendation.name}</span><button type="button" aria-label="Quitar carta de recomendación" data-testid="button-remove-recommendation" disabled={!!pendingSession} onClick={() => { setDocuments((previous) => ({ ...previous, recommendation: null })); setFormError(''); }}><X size={14} /> Quitar</button></div>}</div>
-            <div className="candidate-document-field"><label className="field">Certificado de antecedentes <span className="optional">Opcional</span><input key={`criminal-${documents.criminalRecord?.name ?? 'empty'}`} data-testid="input-document-criminal-record" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={!!pendingSession} onChange={(event) => { const criminalRecord = event.target.files?.[0] ?? null; setDocuments((previous) => ({ ...previous, criminalRecord })); setFormError(''); }} /></label>{documents.criminalRecord && <div className="selected-file-row"><span className="selected-file">{documents.criminalRecord.name}</span><button type="button" aria-label="Quitar certificado de antecedentes" data-testid="button-remove-criminal-record" disabled={!!pendingSession} onClick={() => { setDocuments((previous) => ({ ...previous, criminalRecord: null })); setFormError(''); }}><X size={14} /> Quitar</button></div>}</div>
+            <div className="candidate-document-field"><label className="field">Carta de recomendación <span className="required">*</span><input key={`recommendation-${documents.recommendation?.name ?? 'empty'}`} data-testid="input-document-recommendation" type="file" aria-required="true" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={!!pendingSession} onChange={(event) => { const recommendation = event.target.files?.[0] ?? null; setDocuments((previous) => ({ ...previous, recommendation })); setFormError(''); }} /></label>{documents.recommendation && <div className="selected-file-row"><span className="selected-file">{documents.recommendation.name}</span><button type="button" aria-label="Quitar carta de recomendación" data-testid="button-remove-recommendation" disabled={!!pendingSession} onClick={() => { setDocuments((previous) => ({ ...previous, recommendation: null })); setFormError(''); }}><X size={14} /> Quitar</button></div>}</div>
+            <div className="candidate-document-field"><label className="field">Certificado de antecedentes <span className="required">*</span><input key={`criminal-${documents.criminalRecord?.name ?? 'empty'}`} data-testid="input-document-criminal-record" type="file" aria-required="true" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={!!pendingSession} onChange={(event) => { const criminalRecord = event.target.files?.[0] ?? null; setDocuments((previous) => ({ ...previous, criminalRecord })); setFormError(''); }} /></label>{documents.criminalRecord && <div className="selected-file-row"><span className="selected-file">{documents.criminalRecord.name}</span><button type="button" aria-label="Quitar certificado de antecedentes" data-testid="button-remove-criminal-record" disabled={!!pendingSession} onClick={() => { setDocuments((previous) => ({ ...previous, criminalRecord: null })); setFormError(''); }}><X size={14} /> Quitar</button></div>}</div>
             <div className="candidate-document-field field-wide"><label className="field">Otros documentos <span className="optional">Hasta 2 archivos</span><input data-testid="input-document-additional" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={!!pendingSession} onChange={(event) => { setDocuments((previous) => ({ ...previous, additional: Array.from(event.target.files ?? []) })); setFormError(''); }} /></label>{documents.additional.map((file, index) => <div className="selected-file-row" key={`${file.name}-${index}`}><span className="selected-file">{file.name}</span><button type="button" aria-label={`Quitar ${file.name}`} data-testid={`button-remove-additional-${index}`} disabled={!!pendingSession} onClick={() => { setDocuments((previous) => ({ ...previous, additional: previous.additional.filter((_, itemIndex) => itemIndex !== index) })); setFormError(''); }}><X size={14} /> Quitar</button></div>)}</div>
           </div>
-          {selectedFiles.length > 0 && <label className="consent document-consent"><input type="checkbox" data-testid="input-document-consent" checked={documentsConsent} disabled={!!pendingSession} onChange={(event) => setDocumentsConsent(event.target.checked)} /><span>Autorizo a Ecoclean Car a enviar estos documentos por correo al equipo de selección.</span></label>}
+          <label className="consent document-consent"><input type="checkbox" data-testid="input-document-consent" checked={documentsConsent} disabled={!!pendingSession} onChange={(event) => setDocumentsConsent(event.target.checked)} /><span>Autorizo a Ecoclean Car a enviar por correo la carta de recomendación y el certificado de antecedentes al equipo de selección. <span className="required">*</span></span></label>
         </section>
         <label className="consent"><input type="checkbox" data-testid="input-consent" checked={details.consent} disabled={!!pendingSession} onChange={(event) => onChange('consent', event.target.checked)} /><span>Autorizo a Ecoclean Car a usar mis datos y respuestas para evaluar mi postulación. Confirmo que responderé personalmente, sin IA ni ayuda externa.</span></label>
         {formError && <p className="inline-error" role="alert">{formError}</p>}
         {startSession.isError && <ErrorPanel message="No pudimos iniciar la evaluación. Inténtalo nuevamente." />}
         <div className="form-footer"><span><ShieldCheck size={15} /> Los datos y documentos solo se comparten con selección.</span>
-          {!pendingSession ? <Button type="submit" disabled={startSession.isPending || sendDocuments.isPending || beginQuestionnaire.isPending || configLoading} data-testid="button-start-assessment">{startSession.isPending ? 'Preparando…' : sendDocuments.isPending ? 'Enviando documentos…' : beginQuestionnaire.isPending ? 'Iniciando cronómetro…' : 'Continuar a la evaluación'} <ArrowRight size={16} /></Button> :
+          {!pendingSession ? <Button type="submit" disabled={startSession.isPending || sendDocuments.isPending || beginQuestionnaire.isPending || configLoading} data-testid="button-start-assessment">{startSession.isPending ? 'Preparando…' : sendDocuments.isPending ? 'Enviando documentos…' : beginQuestionnaire.isPending ? 'Iniciando cronómetro…' : 'Enviar documentos y comenzar'} <ArrowRight size={16} /></Button> :
             <div className={`document-flow-status ${pendingSession.stage === 'failed' ? 'failed' : ''}`} role={pendingSession.stage === 'failed' ? 'alert' : 'status'} data-testid="status-document-delivery">
-              <span>{pendingSession.stage === 'sending' ? 'Enviando documentos por correo…' : pendingSession.stage === 'starting' ? 'Iniciando el cronómetro…' : pendingSession.stage === 'failed' ? 'No se confirmó el envío. Puedes continuar sin adjuntos; el equipo te contactará si necesita los documentos.' : pendingSession.documentsSent ? 'Documentos enviados. La evaluación está lista para comenzar.' : 'Tus datos están listos. La evaluación está lista para comenzar.'}</span>
-              {pendingSession.stage === 'failed' && <Button type="button" onClick={() => void beginPendingAssessment({ ...pendingSession, documentsSent: false, stage: 'ready' })} disabled={beginQuestionnaire.isPending} data-testid="button-continue-without-documents">Continuar sin adjuntos</Button>}
+              <span>{pendingSession.stage === 'sending' ? 'Enviando documentos por correo…' : pendingSession.stage === 'starting' ? 'Iniciando el cronómetro…' : pendingSession.stage === 'failed' ? 'No se confirmó el envío. La evaluación no comenzará. Comunícate con el equipo de selección para resolverlo.' : 'Documentos enviados. La evaluación está lista para comenzar.'}</span>
               {pendingSession.stage === 'ready' && <Button type="button" onClick={() => void beginPendingAssessment(pendingSession)} disabled={beginQuestionnaire.isPending} data-testid="button-begin-assessment">Iniciar evaluación</Button>}
             </div>}
         </div>

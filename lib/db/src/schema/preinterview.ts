@@ -55,7 +55,8 @@ export const assessmentSessionsTable = pgTable(
     salaryExpectation: text("salary_expectation"),
     consent: boolean("consent").notNull(),
     documentsConsent: boolean("documents_consent").notNull().default(false),
-  questionnaireStarted: boolean("questionnaire_started").notNull().default(false),
+    documentsRequired: boolean("documents_required").notNull().default(false),
+    questionnaireStarted: boolean("questionnaire_started").notNull().default(false),
     status: text("status").notNull().default("in_progress"),
     questionSnapshot: jsonb("question_snapshot")
       .$type<QuestionSnapshot[]>()

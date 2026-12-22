@@ -487,17 +487,13 @@ export const getSendCandidateDocumentsUrl = (token: string,) => {
 }
 
 /**
- * @summary Send optional candidate documents to the selection email
+ * @summary Send required candidate documents to the selection email
  */
 export const sendCandidateDocuments = async (token: string,
     candidateDocumentsInput: CandidateDocumentsInput, options?: Parameters<typeof customFetch>[1]): Promise<CandidateDocumentsResult> => {
     const formData = new FormData();
-if(candidateDocumentsInput.recommendation !== undefined) {
- formData.append(`recommendation`, candidateDocumentsInput.recommendation);
- }
-if(candidateDocumentsInput.criminalRecord !== undefined) {
- formData.append(`criminalRecord`, candidateDocumentsInput.criminalRecord);
- }
+formData.append(`recommendation`, candidateDocumentsInput.recommendation);
+formData.append(`criminalRecord`, candidateDocumentsInput.criminalRecord);
 if(candidateDocumentsInput.additional !== undefined) {
  candidateDocumentsInput.additional.forEach(value => formData.append(`additional`, value));
  }
@@ -549,7 +545,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendCandidateDocumentsMutationError = ErrorType<void>
     export type SendCandidateDocumentsMutationVariables = {token: string;data: BodyType<CandidateDocumentsInput>}
 
-    /** @summary Send optional candidate documents to the selection email */
+    /** @summary Send required candidate documents to the selection email */
 export const useSendCandidateDocuments = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendCandidateDocuments>>, TError,SendCandidateDocumentsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<

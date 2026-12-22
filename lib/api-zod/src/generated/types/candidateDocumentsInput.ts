@@ -7,8 +7,8 @@
  */
 
 export interface CandidateDocumentsInput {
-  recommendation?: Blob | File;
-  criminalRecord?: Blob | File;
+  recommendation: Blob | File;
+  criminalRecord: Blob | File;
   /** @maxItems 2 */
   additional?: (Blob | File)[];
 }

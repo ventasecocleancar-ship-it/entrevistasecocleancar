@@ -157,6 +157,9 @@ async function updateSession(
       .for("update");
 
     if (!session) return { session: null, conflict: false };
+    if (session.documentsRequired && (!session.questionnaireStarted || session.documentsEmailStatus !== "sent")) {
+      return { session, conflict: true };
+    }
     if (session.status === "completed") {
       return { session, conflict: Boolean(pendingAnswer) };
     }
@@ -279,6 +282,9 @@ async function updateAndNotify(
 ): Promise<{ state: Awaited<ReturnType<typeof stateForSession>> | null; conflict: boolean }> {
   const result = await updateSession(token, pendingAnswer);
   if (!result.session) return { state: null, conflict: result.conflict };
+  if (result.session.documentsRequired && (!result.session.questionnaireStarted || result.session.documentsEmailStatus !== "sent")) {
+    return { state: null, conflict: true };
+  }
   if (result.session.status === "completed") {
     await sendSubmissionNotification(result.session.id);
   }
@@ -302,6 +308,9 @@ async function advanceSession(
       .for("update");
 
     if (!session) return { session: null, conflict: false };
+    if (session.documentsRequired && (!session.questionnaireStarted || session.documentsEmailStatus !== "sent")) {
+      return { session, conflict: true };
+    }
     if (session.status === "completed") return { session, conflict: true };
 
     const questionIndex = session.currentQuestionIndex;
@@ -413,6 +422,10 @@ router.post("/preinterview/sessions", async (req, res): Promise<void> => {
     res.status(400).json({ error: "Se requiere aceptar el uso de estos datos para postular." });
     return;
   }
+  if (!parsed.data.documentsConsent) {
+    res.status(400).json({ error: "Se requiere autorizar el envío por correo de la carta de recomendación y el certificado de antecedentes." });
+    return;
+  }
   if (!parsed.data.salaryExpectation.trim()) {
     res.status(400).json({ error: "Indica tu pretensión de renta líquida mensual." });
     return;
@@ -454,7 +467,8 @@ router.post("/preinterview/sessions", async (req, res): Promise<void> => {
       availability: parsed.data.availability?.trim() || null,
       salaryExpectation: parsed.data.salaryExpectation?.trim() || null,
       consent: parsed.data.consent,
-      documentsConsent: parsed.data.documentsConsent ?? false,
+      documentsConsent: parsed.data.documentsConsent,
+      documentsRequired: true,
       questionSnapshot: snapshots,
       currentQuestionStartedAt: new Date(),
     })
@@ -507,8 +521,8 @@ router.post(
     const categorizedFiles = (Object.keys(documentCategoryLabels) as CandidateDocumentCategory[])
       .flatMap((category) => (uploaded[category] ?? []).map((file) => ({ category, file })));
 
-    if (categorizedFiles.length === 0) {
-      res.status(400).json({ error: "Selecciona al menos un archivo para enviarlo." });
+    if (!uploaded.recommendation?.[0] || !uploaded.criminalRecord?.[0]) {
+      res.status(400).json({ error: "Adjunta la carta de recomendación y el certificado de antecedentes." });
       return;
     }
     if (categorizedFiles.reduce((total, item) => total + item.file.size, 0) > 12 * 1024 * 1024) {
@@ -576,7 +590,7 @@ router.post(
         errorType: error instanceof Error ? error.name : "unknown",
       }, "Candidate documents email failed");
       res.status(502).json({
-        error: "No pudimos confirmar el envío de los documentos. Puedes continuar y enviarlos por correo aparte.",
+        error: "No pudimos confirmar el envío. La evaluación no comenzará hasta que el equipo de selección confirme la recepción de los documentos.",
       });
     }
   },
@@ -606,6 +620,13 @@ router.post("/preinterview/sessions/:token/begin", async (req, res): Promise<voi
     res.json(BeginAssessmentQuestionnaireResponse.parse(state));
     return;
   }
+  if (
+    session.documentsRequired &&
+    (!session.documentsConsent || session.documentsEmailStatus !== "sent")
+  ) {
+    res.status(409).json({ error: "Adjunta y envía la carta de recomendación y el certificado de antecedentes antes de comenzar." });
+    return;
+  }
   const [started] = await db
     .update(assessmentSessionsTable)
     .set({ currentQuestionStartedAt: new Date(), questionnaireStarted: true })
@@ -633,6 +654,10 @@ router.get("/preinterview/sessions/:token", async (req, res): Promise<void> => {
     return;
   }
   const result = await updateAndNotify(parsed.data.token);
+  if (!result.state && result.conflict) {
+    res.status(409).json({ error: "La evaluación todavía no comenzó. Completa primero el envío de los documentos requeridos." });
+    return;
+  }
   if (!result.state) {
     res.status(404).json({ error: "No se encontró la evaluación." });
     return;
@@ -651,6 +676,10 @@ router.patch("/preinterview/sessions/:token/answer", async (req, res): Promise<v
   }
 
   const result = await updateAndNotify(params.data.token, body.data);
+  if (!result.state && result.conflict) {
+    res.status(409).json({ error: "La evaluación todavía no comenzó. Completa primero el envío de los documentos requeridos." });
+    return;
+  }
   if (!result.state) {
     res.status(404).json({ error: "No se encontró la evaluación." });
     return;
@@ -673,6 +702,10 @@ router.post("/preinterview/sessions/:token/advance", async (req, res): Promise<v
   }
 
   const result = await advanceAndNotify(params.data.token, body.data);
+  if (!result.state && result.conflict) {
+    res.status(409).json({ error: "La evaluación todavía no comenzó. Completa primero el envío de los documentos requeridos." });
+    return;
+  }
   if (!result.state) {
     res.status(404).json({ error: "No se encontró la evaluación." });
     return;

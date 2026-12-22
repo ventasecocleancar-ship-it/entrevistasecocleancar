@@ -82,7 +82,7 @@ paths:
     post:
       operationId: sendCandidateDocuments
       tags: [preinterview]
-      summary: Send optional candidate documents to the selection email
+      summary: Send required candidate documents to the selection email
       parameters:
         - name: token
           in: path
@@ -360,7 +360,7 @@ components:
           type: boolean
         documentsConsent:
           type: boolean
-      required: [role, fullName, email, salaryExpectation, consent]
+      required: [role, fullName, email, salaryExpectation, consent, documentsConsent]
     CandidateDocumentsInput:
       type: object
       properties:
@@ -376,6 +376,7 @@ components:
           items:
             type: string
             format: binary
+      required: [recommendation, criminalRecord]
     CandidateDocumentsResult:
       type: object
       properties:
