@@ -48,10 +48,16 @@ export interface StartAssessmentInput {
   fullName: string;
   /** @maxLength 320 */
   email: string;
-  /** @maxLength 40 */
-  phone?: string;
-  /** @maxLength 500 */
-  availability?: string;
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  phone: string;
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  availability: string;
   /**
      * @minLength 1
      * @maxLength 120
@@ -64,7 +70,10 @@ export interface StartAssessmentInput {
 export interface CandidateDocumentsInput {
   recommendation: Blob | File;
   criminalRecord: Blob | File;
-  /** @maxItems 2 */
+  /**
+     * @minItems 1
+     * @maxItems 2
+     */
   additional?: (Blob | File)[];
 }
 

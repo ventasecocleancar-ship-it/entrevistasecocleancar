@@ -16,10 +16,16 @@ export interface StartAssessmentInput {
   fullName: string;
   /** @maxLength 320 */
   email: string;
-  /** @maxLength 40 */
-  phone?: string;
-  /** @maxLength 500 */
-  availability?: string;
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  phone: string;
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  availability: string;
   /**
      * @minLength 1
      * @maxLength 120

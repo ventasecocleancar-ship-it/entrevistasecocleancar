@@ -426,6 +426,14 @@ router.post("/preinterview/sessions", async (req, res): Promise<void> => {
     res.status(400).json({ error: "Se requiere autorizar el envío por correo de la carta de recomendación y el certificado de antecedentes." });
     return;
   }
+  if (!parsed.data.phone.trim()) {
+    res.status(400).json({ error: "Ingresa tu teléfono para continuar." });
+    return;
+  }
+  if (!parsed.data.availability.trim()) {
+    res.status(400).json({ error: "Indica tu disponibilidad para continuar." });
+    return;
+  }
   if (!parsed.data.salaryExpectation.trim()) {
     res.status(400).json({ error: "Indica tu pretensión de renta líquida mensual." });
     return;
@@ -463,8 +471,8 @@ router.post("/preinterview/sessions", async (req, res): Promise<void> => {
       role,
       fullName: parsed.data.fullName.trim(),
       email: parsed.data.email.trim().toLowerCase(),
-      phone: parsed.data.phone?.trim() || null,
-      availability: parsed.data.availability?.trim() || null,
+      phone: parsed.data.phone.trim(),
+      availability: parsed.data.availability.trim(),
       salaryExpectation: parsed.data.salaryExpectation?.trim() || null,
       consent: parsed.data.consent,
       documentsConsent: parsed.data.documentsConsent,

@@ -39,8 +39,10 @@ export const startAssessmentSessionBodyFullNameMax = 160;
 
 export const startAssessmentSessionBodyEmailMax = 320;
 
+export const startAssessmentSessionBodyPhoneMin = 1;
 export const startAssessmentSessionBodyPhoneMax = 40;
 
+export const startAssessmentSessionBodyAvailabilityMin = 1;
 export const startAssessmentSessionBodyAvailabilityMax = 500;
 
 export const startAssessmentSessionBodySalaryExpectationMin = 1;
@@ -52,8 +54,8 @@ export const StartAssessmentSessionBody = zod.object({
   "role": zod.enum(['worker', 'shift_manager']),
   "fullName": zod.string().min(startAssessmentSessionBodyFullNameMin).max(startAssessmentSessionBodyFullNameMax),
   "email": zod.email().max(startAssessmentSessionBodyEmailMax),
-  "phone": zod.string().max(startAssessmentSessionBodyPhoneMax).optional(),
-  "availability": zod.string().max(startAssessmentSessionBodyAvailabilityMax).optional(),
+  "phone": zod.string().min(startAssessmentSessionBodyPhoneMin).max(startAssessmentSessionBodyPhoneMax),
+  "availability": zod.string().min(startAssessmentSessionBodyAvailabilityMin).max(startAssessmentSessionBodyAvailabilityMax),
   "salaryExpectation": zod.string().min(startAssessmentSessionBodySalaryExpectationMin).max(startAssessmentSessionBodySalaryExpectationMax),
   "consent": zod.boolean(),
   "documentsConsent": zod.boolean()
@@ -111,6 +113,7 @@ export const SendCandidateDocumentsParams = zod.object({
   "token": zod.coerce.string()
 })
 
+export const sendCandidateDocumentsBodyAdditionalMin = 1;
 export const sendCandidateDocumentsBodyAdditionalMax = 2;
 
 
@@ -118,7 +121,7 @@ export const sendCandidateDocumentsBodyAdditionalMax = 2;
 export const SendCandidateDocumentsBody = zod.object({
   "recommendation": zod.instanceof(Blob),
   "criminalRecord": zod.instanceof(Blob),
-  "additional": zod.array(zod.instanceof(Blob)).max(sendCandidateDocumentsBodyAdditionalMax).optional()
+  "additional": zod.array(zod.instanceof(Blob)).min(sendCandidateDocumentsBodyAdditionalMin).max(sendCandidateDocumentsBodyAdditionalMax).optional()
 })
 
 export const SendCandidateDocumentsResponse = zod.object({
