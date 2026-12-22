@@ -1,0 +1,1 @@
+- [Safe token lookup indexes](safe-token-lookup-indexes.md) — random 256-bit tokens can use a non-unique lookup index to avoid destructive constraint prompts on populated tables.

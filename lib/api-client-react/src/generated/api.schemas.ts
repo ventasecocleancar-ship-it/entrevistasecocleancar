@@ -111,6 +111,11 @@ export interface AssessmentSessionState {
   serverNow: string;
 }
 
+export interface AssessmentSessionCreated {
+  session: AssessmentSessionState;
+  chatAccessToken: string;
+}
+
 export interface SaveAssessmentAnswerInput {
   questionId: string;
   /** @maxLength 8000 */
@@ -213,4 +218,61 @@ export interface AdminSubmissionDetail {
   salaryExpectation: string | null;
   answers: AdminAnswer[];
 }
+
+export type ChatMessageSender = typeof ChatMessageSender[keyof typeof ChatMessageSender];
+
+
+export const ChatMessageSender = {
+  admin: 'admin',
+  candidate: 'candidate',
+} as const;
+
+export interface ChatMessage {
+  id: string;
+  sender: ChatMessageSender;
+  message: string;
+  createdAt: string;
+}
+
+export interface ChatMessagesResponse {
+  enabled: boolean;
+  chatAccessReady: boolean;
+  messages: ChatMessage[];
+}
+
+export interface ChatAccessUpdate {
+  enabled: boolean;
+}
+
+export interface ChatAccessStatus {
+  enabled: boolean;
+}
+
+export interface ChatMessageInput {
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  message: string;
+}
+
+export interface ChatMessageResult {
+  message: ChatMessage;
+}
+
+export type GetCandidateChatMessagesParams = {
+  /**
+   * @minLength 32
+   * @maxLength 128
+   */
+  accessToken: string;
+};
+
+export type SendCandidateChatMessageParams = {
+  /**
+   * @minLength 32
+   * @maxLength 128
+   */
+  accessToken: string;
+};
 

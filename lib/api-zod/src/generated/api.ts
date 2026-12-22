@@ -62,6 +62,7 @@ export const StartAssessmentSessionBody = zod.object({
 })
 
 export const StartAssessmentSessionResponse = zod.object({
+  "session": zod.object({
   "token": zod.string(),
   "role": zod.enum(['worker', 'shift_manager']),
   "status": zod.enum(['in_progress', 'completed']),
@@ -77,6 +78,8 @@ export const StartAssessmentSessionResponse = zod.object({
   "answer": zod.string(),
   "deadlineAt": zod.coerce.date().nullable(),
   "serverNow": zod.coerce.date()
+}),
+  "chatAccessToken": zod.string()
 })
 
 
@@ -232,6 +235,122 @@ export const GetAssessmentOverviewResponse = zod.object({
   "notificationStatus": zod.enum(['pending', 'sending', 'sent', 'failed']),
   "answerCount": zod.int()
 }))
+})
+
+
+/**
+ * @summary Get messages from a completed candidate assessment
+ */
+export const getCandidateChatMessagesQueryAccessTokenMin = 32;
+export const getCandidateChatMessagesQueryAccessTokenMax = 128;
+
+
+
+export const GetCandidateChatMessagesQueryParams = zod.object({
+  "accessToken": zod.coerce.string().min(getCandidateChatMessagesQueryAccessTokenMin).max(getCandidateChatMessagesQueryAccessTokenMax)
+})
+
+export const GetCandidateChatMessagesResponse = zod.object({
+  "enabled": zod.boolean(),
+  "chatAccessReady": zod.boolean(),
+  "messages": zod.array(zod.object({
+  "id": zod.string(),
+  "sender": zod.enum(['admin', 'candidate']),
+  "message": zod.string(),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary Send a message to the selection team
+ */
+export const sendCandidateChatMessageQueryAccessTokenMin = 32;
+export const sendCandidateChatMessageQueryAccessTokenMax = 128;
+
+
+
+export const SendCandidateChatMessageQueryParams = zod.object({
+  "accessToken": zod.coerce.string().min(sendCandidateChatMessageQueryAccessTokenMin).max(sendCandidateChatMessageQueryAccessTokenMax)
+})
+
+export const sendCandidateChatMessageBodyMessageMin = 1;
+export const sendCandidateChatMessageBodyMessageMax = 4000;
+
+
+
+export const SendCandidateChatMessageBody = zod.object({
+  "message": zod.string().min(sendCandidateChatMessageBodyMessageMin).max(sendCandidateChatMessageBodyMessageMax)
+})
+
+export const SendCandidateChatMessageResponse = zod.object({
+  "message": zod.object({
+  "id": zod.string(),
+  "sender": zod.enum(['admin', 'candidate']),
+  "message": zod.string(),
+  "createdAt": zod.coerce.date()
+})
+})
+
+
+/**
+ * @summary Get messages for a completed candidate
+ */
+export const GetAdminAssessmentChatMessagesParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const GetAdminAssessmentChatMessagesResponse = zod.object({
+  "enabled": zod.boolean(),
+  "chatAccessReady": zod.boolean(),
+  "messages": zod.array(zod.object({
+  "id": zod.string(),
+  "sender": zod.enum(['admin', 'candidate']),
+  "message": zod.string(),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary Send a message to a completed candidate
+ */
+export const SendAdminAssessmentChatMessageParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const sendAdminAssessmentChatMessageBodyMessageMin = 1;
+export const sendAdminAssessmentChatMessageBodyMessageMax = 4000;
+
+
+
+export const SendAdminAssessmentChatMessageBody = zod.object({
+  "message": zod.string().min(sendAdminAssessmentChatMessageBodyMessageMin).max(sendAdminAssessmentChatMessageBodyMessageMax)
+})
+
+export const SendAdminAssessmentChatMessageResponse = zod.object({
+  "message": zod.object({
+  "id": zod.string(),
+  "sender": zod.enum(['admin', 'candidate']),
+  "message": zod.string(),
+  "createdAt": zod.coerce.date()
+})
+})
+
+
+/**
+ * @summary Enable or disable chat for a completed candidate
+ */
+export const UpdateAdminAssessmentChatAccessParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const UpdateAdminAssessmentChatAccessBody = zod.object({
+  "enabled": zod.boolean()
+})
+
+export const UpdateAdminAssessmentChatAccessResponse = zod.object({
+  "enabled": zod.boolean()
 })
 
 

@@ -8,7 +8,9 @@ import {
   count,
   desc,
   eq,
+  isNotNull,
   notInArray,
+  type SQL,
 } from "drizzle-orm";
 import {
   AdvanceAssessmentSessionResponse,
@@ -16,6 +18,10 @@ import {
   AdvanceAssessmentSessionParams,
   BeginAssessmentQuestionnaireParams,
   BeginAssessmentQuestionnaireResponse,
+  GetAdminAssessmentChatMessagesParams,
+  GetAdminAssessmentChatMessagesResponse,
+  GetCandidateChatMessagesQueryParams,
+  GetCandidateChatMessagesResponse,
   SendCandidateDocumentsParams,
   SendCandidateDocumentsResponse,
   GetAdminAssessmentQuestionsResponse,
@@ -31,18 +37,29 @@ import {
   SaveAssessmentAnswerResponse,
   SaveAssessmentAnswerBody,
   SaveAssessmentAnswerParams,
+  SendAdminAssessmentChatMessageBody,
+  SendAdminAssessmentChatMessageParams,
+  SendAdminAssessmentChatMessageResponse,
+  SendCandidateChatMessageBody,
+  SendCandidateChatMessageQueryParams,
+  SendCandidateChatMessageResponse,
+  UpdateAdminAssessmentChatAccessBody,
+  UpdateAdminAssessmentChatAccessParams,
+  UpdateAdminAssessmentChatAccessResponse,
   SendAssessmentInvitationBody,
   SendAssessmentInvitationResponse,
   StartAssessmentSessionResponse,
   StartAssessmentSessionBody,
 } from "@workspace/api-zod";
 import {
+  assessmentMessagesTable,
   assessmentAnswersTable,
   assessmentQuestionsTable,
   assessmentSessionsTable,
   db,
 } from "@workspace/db";
 import type {
+  AssessmentMessageSender,
   CandidateDocumentsEmailStatus,
   AssessmentRole,
   QuestionSnapshot,
@@ -276,6 +293,43 @@ async function stateForSession(session: typeof assessmentSessionsTable.$inferSel
   };
 }
 
+async function listChatMessages(sessionId: string) {
+  const messages = await db
+    .select()
+    .from(assessmentMessagesTable)
+    .where(eq(assessmentMessagesTable.sessionId, sessionId))
+    .orderBy(asc(assessmentMessagesTable.createdAt));
+  return messages.map((item) => ({
+    id: item.id,
+    sender: item.sender,
+    message: item.message,
+    createdAt: item.createdAt.toISOString(),
+  }));
+}
+
+async function saveChatMessage(where: SQL, sender: AssessmentMessageSender, content: string) {
+  return db.transaction(async (tx) => {
+    const [session] = await tx
+      .select()
+      .from(assessmentSessionsTable)
+      .where(where)
+      .for("update")
+      .limit(1);
+    if (!session) return { status: "not_found" as const };
+    if (session.status !== "completed") return { status: "not_completed" as const };
+    if (!session.chatEnabled) return { status: "disabled" as const };
+    const [message] = await tx
+      .insert(assessmentMessagesTable)
+      .values({
+        sessionId: session.id,
+        sender,
+        message: content,
+      })
+      .returning();
+    return { status: "sent" as const, message };
+  });
+}
+
 async function updateAndNotify(
   token: string,
   pendingAnswer?: { questionId: string; answer: string },
@@ -457,6 +511,7 @@ router.post("/preinterview/sessions", async (req, res): Promise<void> => {
   }
 
   const token = randomBytes(32).toString("base64url");
+  const chatAccessToken = randomBytes(32).toString("base64url");
   const snapshots: QuestionSnapshot[] = questions.map((question, index) => ({
     id: question.id,
     title: question.title,
@@ -468,6 +523,7 @@ router.post("/preinterview/sessions", async (req, res): Promise<void> => {
     .insert(assessmentSessionsTable)
     .values({
       tokenHash: tokenHash(token),
+      chatAccessTokenHash: tokenHash(chatAccessToken),
       role,
       fullName: parsed.data.fullName.trim(),
       email: parsed.data.email.trim().toLowerCase(),
@@ -483,7 +539,10 @@ router.post("/preinterview/sessions", async (req, res): Promise<void> => {
     .returning();
 
   const state = await stateForSession(session, token);
-  res.status(201).json(StartAssessmentSessionResponse.parse(state));
+  res.status(201).json(StartAssessmentSessionResponse.parse({
+    session: state,
+    chatAccessToken,
+  }));
 });
 
 router.post(
@@ -723,6 +782,75 @@ router.post("/preinterview/sessions/:token/advance", async (req, res): Promise<v
     return;
   }
   res.json(AdvanceAssessmentSessionResponse.parse(result.state));
+});
+
+router.get("/preinterview/chat/messages", async (req, res): Promise<void> => {
+  const parsed = GetCandidateChatMessagesQueryParams.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: "El enlace de conversación no es válido." });
+    return;
+  }
+  const [session] = await db
+    .select()
+    .from(assessmentSessionsTable)
+    .where(eq(assessmentSessionsTable.chatAccessTokenHash, tokenHash(parsed.data.accessToken)))
+    .limit(1);
+  if (!session) {
+    res.status(404).json({ error: "No se encontró la conversación." });
+    return;
+  }
+  if (session.status !== "completed") {
+    res.status(409).json({ error: "El chat estará disponible cuando completes la evaluación." });
+    return;
+  }
+  if (!session.chatEnabled) {
+    res.json(GetCandidateChatMessagesResponse.parse({
+      enabled: false,
+      chatAccessReady: true,
+      messages: [],
+    }));
+    return;
+  }
+  res.json(GetCandidateChatMessagesResponse.parse({
+    enabled: true,
+    chatAccessReady: true,
+    messages: await listChatMessages(session.id),
+  }));
+});
+
+router.post("/preinterview/chat/messages", async (req, res): Promise<void> => {
+  const params = SendCandidateChatMessageQueryParams.safeParse(req.query);
+  const body = SendCandidateChatMessageBody.safeParse(req.body);
+  if (!params.success || !body.success || !body.data?.message.trim()) {
+    res.status(400).json({ error: "Escribe un mensaje para enviarlo." });
+    return;
+  }
+  const result = await saveChatMessage(
+    eq(assessmentSessionsTable.chatAccessTokenHash, tokenHash(params.data.accessToken)),
+    "candidate",
+    body.data.message.trim(),
+  );
+  if (result.status === "not_found") {
+    res.status(404).json({ error: "No se encontró la conversación." });
+    return;
+  }
+  if (result.status === "not_completed") {
+    res.status(409).json({ error: "El chat estará disponible cuando completes la evaluación." });
+    return;
+  }
+  if (result.status === "disabled") {
+    res.status(403).json({ error: "El equipo de selección todavía no habilita el chat." });
+    return;
+  }
+  const message = result.message;
+  res.status(201).json(SendCandidateChatMessageResponse.parse({
+    message: {
+      id: message.id,
+      sender: message.sender,
+      message: message.message,
+      createdAt: message.createdAt.toISOString(),
+    },
+  }));
 });
 
 adminRouter.use(requireAssessmentAdmin);
@@ -998,6 +1126,116 @@ adminRouter.get("/assessment/submissions/:id", async (req, res): Promise<void> =
       timeSpentSeconds: answer.timeSpentSeconds,
     })),
   }));
+});
+
+adminRouter.get("/assessment/submissions/:id/messages", async (req, res): Promise<void> => {
+  const parsed = GetAdminAssessmentChatMessagesParams.safeParse(req.params);
+  if (!parsed.success || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parsed.data?.id ?? "")) {
+    res.status(404).json({ error: "No se encontró la postulación." });
+    return;
+  }
+  const [session] = await db
+    .select()
+    .from(assessmentSessionsTable)
+    .where(eq(assessmentSessionsTable.id, parsed.data.id))
+    .limit(1);
+  if (!session) {
+    res.status(404).json({ error: "No se encontró la postulación." });
+    return;
+  }
+  if (session.status !== "completed") {
+    res.status(409).json({ error: "El chat estará disponible cuando la persona complete la evaluación." });
+    return;
+  }
+  res.json(GetAdminAssessmentChatMessagesResponse.parse({
+    enabled: session.chatEnabled,
+    chatAccessReady: session.chatAccessTokenHash !== null,
+    messages: await listChatMessages(session.id),
+  }));
+});
+
+adminRouter.post("/assessment/submissions/:id/messages", async (req, res): Promise<void> => {
+  const params = SendAdminAssessmentChatMessageParams.safeParse(req.params);
+  const body = SendAdminAssessmentChatMessageBody.safeParse(req.body);
+  if (
+    !params.success ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.data?.id ?? "") ||
+    !body.success ||
+    !body.data?.message.trim()
+  ) {
+    res.status(400).json({ error: "Escribe un mensaje para enviarlo." });
+    return;
+  }
+  const result = await saveChatMessage(
+    eq(assessmentSessionsTable.id, params.data.id),
+    "admin",
+    body.data.message.trim(),
+  );
+  if (result.status === "not_found") {
+    res.status(404).json({ error: "No se encontró la postulación." });
+    return;
+  }
+  if (result.status === "not_completed") {
+    res.status(409).json({ error: "El chat estará disponible cuando la persona complete la evaluación." });
+    return;
+  }
+  if (result.status === "disabled") {
+    res.status(403).json({ error: "Habilita el chat antes de responder." });
+    return;
+  }
+  const message = result.message;
+  res.status(201).json(SendAdminAssessmentChatMessageResponse.parse({
+    message: {
+      id: message.id,
+      sender: message.sender,
+      message: message.message,
+      createdAt: message.createdAt.toISOString(),
+    },
+  }));
+});
+
+adminRouter.patch("/assessment/submissions/:id/chat-access", async (req, res): Promise<void> => {
+  const params = UpdateAdminAssessmentChatAccessParams.safeParse(req.params);
+  const body = UpdateAdminAssessmentChatAccessBody.safeParse(req.body);
+  if (
+    !params.success ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.data?.id ?? "") ||
+    !body.success
+  ) {
+    res.status(400).json({ error: "La solicitud para cambiar el acceso al chat no es válida." });
+    return;
+  }
+  const [updated] = await db
+    .update(assessmentSessionsTable)
+    .set({ chatEnabled: body.data.enabled })
+    .where(and(
+      eq(assessmentSessionsTable.id, params.data.id),
+      eq(assessmentSessionsTable.status, "completed"),
+      body.data.enabled ? isNotNull(assessmentSessionsTable.chatAccessTokenHash) : undefined,
+    ))
+    .returning({ enabled: assessmentSessionsTable.chatEnabled });
+  if (!updated) {
+    const [session] = await db
+      .select({
+        id: assessmentSessionsTable.id,
+        status: assessmentSessionsTable.status,
+        chatAccessTokenHash: assessmentSessionsTable.chatAccessTokenHash,
+      })
+      .from(assessmentSessionsTable)
+      .where(eq(assessmentSessionsTable.id, params.data.id))
+      .limit(1);
+    if (!session) {
+      res.status(404).json({ error: "No se encontró la postulación." });
+      return;
+    }
+    if (session.status === "completed" && body.data.enabled && !session.chatAccessTokenHash) {
+      res.status(409).json({ error: "Esta postulación no tiene un enlace de conversación disponible." });
+      return;
+    }
+    res.status(409).json({ error: "Solo puedes cambiar el acceso después de completar la evaluación." });
+    return;
+  }
+  res.json(UpdateAdminAssessmentChatAccessResponse.parse(updated));
 });
 
 router.use("/admin", adminRouter);

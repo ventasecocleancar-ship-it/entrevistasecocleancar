@@ -12,6 +12,7 @@ import {
 
 export type AssessmentRole = "worker" | "shift_manager";
 export type CandidateDocumentsEmailStatus = "not_sent" | "sending" | "sent" | "failed";
+export type AssessmentMessageSender = "admin" | "candidate";
 
 export type QuestionSnapshot = {
   id: string;
@@ -47,6 +48,8 @@ export const assessmentSessionsTable = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     tokenHash: text("token_hash").notNull().unique(),
+    chatAccessTokenHash: text("chat_access_token_hash"),
+    chatEnabled: boolean("chat_enabled").notNull().default(false),
     role: text("role").$type<AssessmentRole>().notNull(),
     fullName: text("full_name").notNull(),
     email: text("email").notNull(),
@@ -92,6 +95,28 @@ export const assessmentSessionsTable = pgTable(
   (table) => [
     index("assessment_sessions_role_created_idx").on(table.role, table.createdAt),
     index("assessment_sessions_status_idx").on(table.status),
+    index("assessment_sessions_chat_access_token_idx").on(table.chatAccessTokenHash),
+  ],
+);
+
+export const assessmentMessagesTable = pgTable(
+  "assessment_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => assessmentSessionsTable.id, { onDelete: "cascade" }),
+    sender: text("sender").$type<AssessmentMessageSender>().notNull(),
+    message: text("message").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("assessment_messages_session_created_idx").on(
+      table.sessionId,
+      table.createdAt,
+    ),
   ],
 );
 

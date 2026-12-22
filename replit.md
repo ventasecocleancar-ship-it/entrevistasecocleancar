@@ -25,7 +25,7 @@ Aplicación para recibir postulaciones con preguntas laborales cronometradas y r
 - `artifacts/ecoclean-preentrevista/src/index.css` — estilos visuales de Ecoclean.
 - `artifacts/api-server/src/routes/preinterview/` — endpoints, preguntas iniciales, acceso administrativo y avisos por correo.
 - `lib/api-spec/openapi.yaml` — fuente de verdad del contrato de API.
-- `lib/db/src/schema/preinterview.ts` — preguntas, sesiones de postulantes y respuestas guardadas.
+- `lib/db/src/schema/preinterview.ts` — preguntas, sesiones, respuestas y mensajes privados de postulantes.
 
 ## Architecture decisions
 
@@ -41,6 +41,8 @@ Aplicación para recibir postulaciones con preguntas laborales cronometradas y r
 - Administración puede enviar invitaciones por Gmail después de revisar destinatario, cargo, duración y enlace.
 - Las personas postulantes deben consentir el envío por Gmail de los documentos requeridos antes de iniciar la evaluación; los archivos no se almacenan en la plataforma.
 - El equipo de Ecoclean puede editar preguntas y tiempos, revisar postulaciones y consultar el estado del aviso por correo.
+- El chat empieza deshabilitado. Solo administración puede habilitarlo para una postulación completada, después de seleccionar a la persona; mientras esté cerrado, la persona postulante no puede leer ni enviar mensajes. Administración también puede quitar el acceso.
+- El enlace de conversación usa un token separado de la evaluación; los mensajes quedan guardados y no se notifican por correo.
 
 ## User preferences
 

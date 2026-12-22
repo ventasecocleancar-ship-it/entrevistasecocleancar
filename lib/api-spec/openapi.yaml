@@ -57,7 +57,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AssessmentSessionState"
+                $ref: "#/components/schemas/AssessmentSessionCreated"
   /preinterview/sessions/{token}:
     get:
       operationId: getAssessmentSession
@@ -198,6 +198,146 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AssessmentOverview"
+  /preinterview/chat/messages:
+    get:
+      operationId: getCandidateChatMessages
+      tags: [preinterview]
+      summary: Get messages from a completed candidate assessment
+      parameters:
+        - name: accessToken
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 32
+            maxLength: 128
+      responses:
+        "200":
+          description: Candidate conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessagesResponse"
+        "404":
+          description: Chat link not found
+        "409":
+          description: Chat is available after the assessment is completed
+    post:
+      operationId: sendCandidateChatMessage
+      tags: [preinterview]
+      summary: Send a message to the selection team
+      parameters:
+        - name: accessToken
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 32
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessageInput"
+      responses:
+        "201":
+          description: Candidate message sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessageResult"
+        "400":
+          description: Invalid message
+        "404":
+          description: Chat link not found
+        "403":
+          description: Chat has not been enabled by the administrator
+        "409":
+          description: Chat is available after the assessment is completed
+  /admin/assessment/submissions/{id}/messages:
+    get:
+      operationId: getAdminAssessmentChatMessages
+      tags: [admin]
+      summary: Get messages for a completed candidate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Candidate conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessagesResponse"
+        "404":
+          description: Submission not found
+        "409":
+          description: Chat is available after the assessment is completed
+    post:
+      operationId: sendAdminAssessmentChatMessage
+      tags: [admin]
+      summary: Send a message to a completed candidate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessageInput"
+      responses:
+        "201":
+          description: Admin message sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessageResult"
+        "400":
+          description: Invalid message
+        "403":
+          description: Chat has not been enabled by the administrator
+        "404":
+          description: Submission not found
+        "409":
+          description: Chat is available after the assessment is completed
+  /admin/assessment/submissions/{id}/chat-access:
+    patch:
+      operationId: updateAdminAssessmentChatAccess
+      tags: [admin]
+      summary: Enable or disable chat for a completed candidate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatAccessUpdate"
+      responses:
+        "200":
+          description: Updated chat access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatAccessStatus"
+        "400":
+          description: Invalid request
+        "404":
+          description: Submission not found
+        "409":
+          description: Chat access can be changed after the assessment is completed
   /admin/assessment/questions:
     get:
       operationId: getAdminAssessmentQuestions
@@ -430,6 +570,14 @@ components:
           format: date-time
       required:
         [token, role, status, currentQuestionIndex, totalQuestions, question, answer, deadlineAt, serverNow]
+    AssessmentSessionCreated:
+      type: object
+      properties:
+        session:
+          $ref: "#/components/schemas/AssessmentSessionState"
+        chatAccessToken:
+          type: string
+      required: [session, chatAccessToken]
     SaveAssessmentAnswerInput:
       type: object
       properties:
@@ -579,4 +727,56 @@ components:
           items:
             $ref: "#/components/schemas/AdminAnswer"
       required: [submission, phone, availability, salaryExpectation, answers]
+    ChatMessage:
+      type: object
+      properties:
+        id:
+          type: string
+        sender:
+          type: string
+          enum: [admin, candidate]
+        message:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, sender, message, createdAt]
+    ChatMessagesResponse:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        chatAccessReady:
+          type: boolean
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessage"
+      required: [enabled, chatAccessReady, messages]
+    ChatAccessUpdate:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+      required: [enabled]
+    ChatAccessStatus:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+      required: [enabled]
+    ChatMessageInput:
+      type: object
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 4000
+      required: [message]
+    ChatMessageResult:
+      type: object
+      properties:
+        message:
+          $ref: "#/components/schemas/ChatMessage"
+      required: [message]
 

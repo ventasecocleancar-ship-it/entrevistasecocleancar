@@ -7,7 +7,7 @@ import { shadcn } from '@clerk/themes';
 import { esES } from '@clerk/localizations';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, CheckCircle2, ChevronRight,
-  Clock3, FileText, Leaf, LogOut, Mail, Menu, Paperclip, Plus, RefreshCw, Send, Settings2,
+  Clock3, FileText, Leaf, LockKeyhole, LogOut, Mail, Menu, Paperclip, Plus, RefreshCw, Send, Settings2,
   ShieldCheck, Users, X,
 } from 'lucide-react';
 import {
@@ -32,6 +32,7 @@ import {
 } from '@workspace/api-client-react';
 import type { AssessmentInvitationInput, AssessmentQuestion, AssessmentRole, CandidateDocumentsInput, StartAssessmentInput } from '@workspace/api-client-react';
 import { Route, Switch, Link, Redirect, useLocation, useParams, Router as WouterRouter } from 'wouter';
+import PrivateChat from '@/components/PrivateChat';
 import NotFound from '@/pages/not-found';
 import './index.css';
 
@@ -42,6 +43,7 @@ const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 const TOKEN_STORAGE_KEY = 'ecoclean-preinterview-session';
+const CHAT_TOKEN_STORAGE_KEY = 'ecoclean-preinterview-chat-access';
 
 function stripBase(path: string) {
   return basePath && path.startsWith(basePath) ? path.slice(basePath.length) || '/' : path;
@@ -257,9 +259,10 @@ function ApplyPage() {
       documentsConsent: true,
     };
     try {
-      const session = await startSession.mutateAsync({ data: input });
+      const created = await startSession.mutateAsync({ data: input });
+      localStorage.setItem(CHAT_TOKEN_STORAGE_KEY, JSON.stringify({ accessToken: created.chatAccessToken, name: input.fullName }));
       let pending: PendingAssessment = {
-        token: session.token,
+        token: created.session.token,
         name: input.fullName,
         documentsSent: false,
         stage: 'sending',
@@ -272,7 +275,7 @@ function ApplyPage() {
         additional: documents.additional,
       };
       try {
-        await sendDocuments.mutateAsync({ token: session.token, data: documentInput });
+        await sendDocuments.mutateAsync({ token: created.session.token, data: documentInput });
         pending = { ...pending, documentsSent: true, stage: 'ready' };
         setPendingSession(pending);
       } catch {
@@ -334,6 +337,9 @@ function CandidateSession({ token, role, documentsSent = false }: { token: strin
   const [candidateName] = useState(() => {
     try { return JSON.parse(localStorage.getItem(TOKEN_STORAGE_KEY) || '{}').name || ''; } catch { return ''; }
   });
+  const [chatAccessToken] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(CHAT_TOKEN_STORAGE_KEY) || '{}').accessToken || ''; } catch { return ''; }
+  });
   const [tick, setTick] = useState(Date.now());
   const [advanceError, setAdvanceError] = useState('');
   const queryClient = useQueryClient();
@@ -391,7 +397,12 @@ function CandidateSession({ token, role, documentsSent = false }: { token: strin
   }, [left, session]);
   if (sessionQuery.isLoading) return <main className="session-wrap"><Skeleton className="h-[420px]" /></main>;
   if (sessionQuery.isError || !session) return <main className="session-wrap"><ErrorPanel message="No pudimos recuperar tu evaluación." retry={() => sessionQuery.refetch()} /><Button onClick={() => { localStorage.removeItem(TOKEN_STORAGE_KEY); window.location.reload(); }}>Comenzar de nuevo</Button></main>;
-  if (session.status === 'completed') return <main className="completion-card page-enter"><span className="completion-icon"><Check size={28} /></span><Eyebrow>Evaluación completada</Eyebrow><h1>Gracias{candidateName ? `, ${candidateName}` : ''}.</h1><p>Tus respuestas quedaron registradas para revisión por el equipo de selección de Ecoclean Car. Nos pondremos en contacto si hay una próxima etapa.</p><div className="completion-rule" /><p className="small-muted">{documentsSent ? 'Los documentos adjuntos ya fueron enviados al equipo de selección.' : 'Si te solicitaron documentos, puedes enviarlos a contacto.ecocleancar@gmail.com.'} Ya puedes cerrar esta página.</p><Link href="/" className="text-link">Volver a Ecoclean Car <ArrowRight size={15} /></Link></main>;
+  if (session.status === 'completed') {
+    const shareUrl = chatAccessToken ? `${window.location.origin}${basePath}/chat?accessToken=${encodeURIComponent(chatAccessToken)}` : '';
+    return <main className="completion-card page-enter completion-chat-card"><span className="completion-icon"><Check size={28} /></span><Eyebrow>Evaluación completada</Eyebrow><h1>Gracias{candidateName ? `, ${candidateName}` : ''}.</h1><p>Tus respuestas quedaron registradas para revisión por el equipo de selección de Ecoclean Car. Si te seleccionan, el equipo podrá habilitar una conversación privada desde esta plataforma.</p><div className="completion-rule" /><p className="small-muted">{documentsSent ? 'Los documentos adjuntos ya fueron enviados al equipo de selección.' : 'Si te solicitaron documentos, puedes enviarlos a contacto.ecocleancar@gmail.com.'}</p>
+      {chatAccessToken ? <><PrivateChat mode="candidate" accessToken={chatAccessToken} shareUrl={shareUrl} /><Link href={`/chat?accessToken=${encodeURIComponent(chatAccessToken)}`} className="text-link completion-chat-link" data-testid="link-open-chat">Ver estado de la conversación <ArrowRight size={15} /></Link></> : <div className="error-panel" role="alert" data-testid="error-missing-chat-token">No pudimos recuperar el acceso a la conversación en este dispositivo.</div>}
+      <Link href="/" className="text-link">Volver a Ecoclean Car <ArrowRight size={15} /></Link></main>;
+  }
   const question = session.question;
   if (!question) return <main className="session-wrap"><ErrorPanel message="Esta evaluación no tiene una pregunta activa." retry={() => sessionQuery.refetch()} /></main>;
   const minutes = Math.floor(left / 60).toString().padStart(2, '0');
@@ -411,6 +422,32 @@ function CandidateSession({ token, role, documentsSent = false }: { token: strin
     </article>
     <div className="session-footnote"><ShieldCheck size={15} /> Al terminar el tiempo, avanzarás automáticamente. También puedes avanzar antes; al continuar, no podrás volver a esta pregunta.</div>
   </main>;
+}
+
+function CandidateChatPage() {
+  const [accessToken] = useState(() => {
+    const fromLink = new URLSearchParams(window.location.search).get('accessToken') || '';
+    if (fromLink) {
+      try {
+        const previous = JSON.parse(localStorage.getItem(CHAT_TOKEN_STORAGE_KEY) || '{}');
+        localStorage.setItem(CHAT_TOKEN_STORAGE_KEY, JSON.stringify({ ...previous, accessToken: fromLink }));
+      } catch {
+        localStorage.setItem(CHAT_TOKEN_STORAGE_KEY, JSON.stringify({ accessToken: fromLink }));
+      }
+      return fromLink;
+    }
+    try { return JSON.parse(localStorage.getItem(CHAT_TOKEN_STORAGE_KEY) || '{}').accessToken || ''; } catch { return ''; }
+  });
+  const shareUrl = accessToken ? `${window.location.origin}${basePath}/chat?accessToken=${encodeURIComponent(accessToken)}` : '';
+  return <div className="candidate-shell chat-page-shell">
+    <header className="candidate-header"><Brand /><div className="privacy-chip"><ShieldCheck size={15} /> Conversación privada</div></header>
+    <main className="chat-page-content page-enter">
+      <Link href="/" className="back-link" data-testid="link-chat-home"><ArrowLeft size={16} /> Volver a Ecoclean Car</Link>
+       <div className="chat-page-intro"><Eyebrow>Ecoclean Car · Postulación</Eyebrow><h1>Un canal directo con selección.</h1><p>Si Ecoclean Car te selecciona y habilita la conversación, podrás usar este enlace para comunicarte en privado con el equipo.</p></div>
+      {accessToken ? <PrivateChat mode="candidate" accessToken={accessToken} shareUrl={shareUrl} /> : <div className="chat-access-empty" data-testid="empty-chat-access"><span><LockKeyhole size={21} /></span><h2>Necesitamos tu enlace de conversación</h2><p>Abre el enlace que recibiste al completar tu evaluación. Si estás en el mismo dispositivo, también puedes recuperar la conversación guardada aquí.</p></div>}
+    </main>
+    <footer className="candidate-footer">ECOCLEAN CAR <span>·</span> CONVERSACIÓN PRIVADA</footer>
+  </div>;
 }
 
 function AdminGuard({ children }: { children: ReactNode }) {
@@ -605,6 +642,7 @@ function SubmissionPage() {
     <section className="answers-section"><div className="table-heading"><div><Eyebrow>Respuestas de la persona postulante</Eyebrow><h2>Revisión de respuestas</h2></div><span className="count-pill">{new Intl.NumberFormat('es-CL').format(detail.answers.length)} {detail.answers.length === 1 ? 'respuesta' : 'respuestas'}</span></div>
       {detail.answers.length === 0 ? <div className="empty-table"><h3>Aún no hay respuestas guardadas</h3><p>Las respuestas aparecerán aquí cuando la persona comience la evaluación.</p></div> : detail.answers.map((item, index) => <article className="answer-review-card" key={item.questionId}><div className="answer-review-top"><span className="question-number">{String(index + 1).padStart(2, '0')}</span><div><Eyebrow>Pregunta {index + 1} · {new Intl.NumberFormat('es-CL').format(item.timeSpentSeconds)} s utilizados</Eyebrow><h3>{item.title}</h3></div></div><p className="review-prompt">{item.prompt}</p><div className="candidate-answer">{item.answer || <span className="small-muted">No se ingresó una respuesta.</span>}</div></article>)}
     </section>
+    {submission.status === 'completed' && <section className="answers-section admin-chat-section"><div className="table-heading"><div><Eyebrow>Seguimiento de postulación</Eyebrow><h2>Conversación privada</h2></div></div><PrivateChat mode="admin" submissionId={submission.id} /></section>}
   </main>;
 }
 
@@ -626,6 +664,7 @@ function RoutedPages() {
     <Switch>
       <Route path="/" component={HomeRedirect} />
       <Route path="/apply/:role" component={ApplyPage} />
+      <Route path="/chat" component={CandidateChatPage} />
       <Route path="/admin"><AdminGuard><AdminHome /></AdminGuard></Route>
       <Route path="/admin/invitations"><AdminGuard><InvitationPage /></AdminGuard></Route>
       <Route path="/admin/questions"><AdminGuard><QuestionsPage /></AdminGuard></Route>

@@ -32,14 +32,22 @@ import type {
   AssessmentInvitationInput,
   AssessmentInvitationResult,
   AssessmentOverview,
+  AssessmentSessionCreated,
   AssessmentSessionState,
   CandidateDocumentsInput,
   CandidateDocumentsResult,
+  ChatAccessStatus,
+  ChatAccessUpdate,
+  ChatMessageInput,
+  ChatMessageResult,
+  ChatMessagesResponse,
+  GetCandidateChatMessagesParams,
   HealthStatus,
   PublicAssessmentConfig,
   SaveAdminQuestionsInput,
   SaveAssessmentAnswerInput,
   SavedDraftAnswer,
+  SendCandidateChatMessageParams,
   StartAssessmentInput
 } from './api.schemas';
 
@@ -316,9 +324,9 @@ export const getStartAssessmentSessionUrl = () => {
 /**
  * @summary Create a candidate session
  */
-export const startAssessmentSession = async (startAssessmentInput: StartAssessmentInput, options?: Parameters<typeof customFetch>[1]): Promise<AssessmentSessionState> => {
+export const startAssessmentSession = async (startAssessmentInput: StartAssessmentInput, options?: Parameters<typeof customFetch>[1]): Promise<AssessmentSessionCreated> => {
 
-  return customFetch<AssessmentSessionState>(getStartAssessmentSessionUrl(),
+  return customFetch<AssessmentSessionCreated>(getStartAssessmentSessionUrl(),
   {
     ...options,
     method: 'POST',
@@ -875,6 +883,441 @@ export function useGetAssessmentOverview<TData = Awaited<ReturnType<typeof getAs
 
 
 
+
+export const getGetCandidateChatMessagesUrl = (params: GetCandidateChatMessagesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/preinterview/chat/messages?${stringifiedParams}` : `/api/preinterview/chat/messages`
+}
+
+/**
+ * @summary Get messages from a completed candidate assessment
+ */
+export const getCandidateChatMessages = async (params: GetCandidateChatMessagesParams, options?: Parameters<typeof customFetch>[1]): Promise<ChatMessagesResponse> => {
+
+  return customFetch<ChatMessagesResponse>(getGetCandidateChatMessagesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCandidateChatMessagesQueryKey = (params?: GetCandidateChatMessagesParams,) => {
+    return [
+    `/api/preinterview/chat/messages`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetCandidateChatMessagesQueryOptions = <TData = Awaited<ReturnType<typeof getCandidateChatMessages>>, TError = ErrorType<void>>(params: GetCandidateChatMessagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCandidateChatMessages>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCandidateChatMessagesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCandidateChatMessages>>> = ({ signal }) => getCandidateChatMessages(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCandidateChatMessages>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCandidateChatMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof getCandidateChatMessages>>>
+export type GetCandidateChatMessagesQueryError = ErrorType<void>
+
+
+/** @summary Get messages from a completed candidate assessment */
+export function useGetCandidateChatMessages<TData = Awaited<ReturnType<typeof getCandidateChatMessages>>, TError = ErrorType<void>>(
+ params: GetCandidateChatMessagesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCandidateChatMessages>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCandidateChatMessages>>,
+          TError,
+          Awaited<ReturnType<typeof getCandidateChatMessages>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get messages from a completed candidate assessment */
+export function useGetCandidateChatMessages<TData = Awaited<ReturnType<typeof getCandidateChatMessages>>, TError = ErrorType<void>>(
+ params: GetCandidateChatMessagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCandidateChatMessages>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCandidateChatMessages>>,
+          TError,
+          Awaited<ReturnType<typeof getCandidateChatMessages>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get messages from a completed candidate assessment */
+export function useGetCandidateChatMessages<TData = Awaited<ReturnType<typeof getCandidateChatMessages>>, TError = ErrorType<void>>(
+ params: GetCandidateChatMessagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCandidateChatMessages>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get messages from a completed candidate assessment */
+export function useGetCandidateChatMessages<TData = Awaited<ReturnType<typeof getCandidateChatMessages>>, TError = ErrorType<void>>(
+ params: GetCandidateChatMessagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCandidateChatMessages>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCandidateChatMessagesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSendCandidateChatMessageUrl = (params: SendCandidateChatMessageParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/preinterview/chat/messages?${stringifiedParams}` : `/api/preinterview/chat/messages`
+}
+
+/**
+ * @summary Send a message to the selection team
+ */
+export const sendCandidateChatMessage = async (chatMessageInput: ChatMessageInput,
+    params: SendCandidateChatMessageParams, options?: Parameters<typeof customFetch>[1]): Promise<ChatMessageResult> => {
+
+  return customFetch<ChatMessageResult>(getSendCandidateChatMessageUrl(params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(chatMessageInput)
+  }
+);}
+
+
+
+
+
+export const getSendCandidateChatMessageMutationKey = () => ['sendCandidateChatMessage'] as const;
+
+export const getSendCandidateChatMessageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendCandidateChatMessage>>, TError,SendCandidateChatMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendCandidateChatMessage>>, TError,SendCandidateChatMessageMutationVariables, TContext> => {
+
+const mutationKey = getSendCandidateChatMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendCandidateChatMessage>>, SendCandidateChatMessageMutationVariables> = (props) => {
+          const {data,params} = props ?? {};
+
+          return  sendCandidateChatMessage(data,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendCandidateChatMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendCandidateChatMessage>>>
+    export type SendCandidateChatMessageMutationBody = BodyType<ChatMessageInput>
+    export type SendCandidateChatMessageMutationError = ErrorType<void>
+    export type SendCandidateChatMessageMutationVariables = {data: BodyType<ChatMessageInput>;params: SendCandidateChatMessageParams}
+
+    /** @summary Send a message to the selection team */
+export const useSendCandidateChatMessage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendCandidateChatMessage>>, TError,SendCandidateChatMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendCandidateChatMessage>>,
+        TError,
+        SendCandidateChatMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendCandidateChatMessageMutationOptions(options), queryClient);
+    }
+
+export const getGetAdminAssessmentChatMessagesUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/assessment/submissions/${id}/messages`
+}
+
+/**
+ * @summary Get messages for a completed candidate
+ */
+export const getAdminAssessmentChatMessages = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<ChatMessagesResponse> => {
+
+  return customFetch<ChatMessagesResponse>(getGetAdminAssessmentChatMessagesUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminAssessmentChatMessagesQueryKey = (id: string,) => {
+    return [
+    `/api/admin/assessment/submissions/${id}/messages`
+    ] as const;
+    }
+
+
+export const getGetAdminAssessmentChatMessagesQueryOptions = <TData = Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>, TError = ErrorType<void>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminAssessmentChatMessagesQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>> = ({ signal }) => getAdminAssessmentChatMessages(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAdminAssessmentChatMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>>
+export type GetAdminAssessmentChatMessagesQueryError = ErrorType<void>
+
+
+/** @summary Get messages for a completed candidate */
+export function useGetAdminAssessmentChatMessages<TData = Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>, TError = ErrorType<void>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get messages for a completed candidate */
+export function useGetAdminAssessmentChatMessages<TData = Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>, TError = ErrorType<void>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get messages for a completed candidate */
+export function useGetAdminAssessmentChatMessages<TData = Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>, TError = ErrorType<void>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get messages for a completed candidate */
+export function useGetAdminAssessmentChatMessages<TData = Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>, TError = ErrorType<void>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminAssessmentChatMessages>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAdminAssessmentChatMessagesQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSendAdminAssessmentChatMessageUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/assessment/submissions/${id}/messages`
+}
+
+/**
+ * @summary Send a message to a completed candidate
+ */
+export const sendAdminAssessmentChatMessage = async (id: string,
+    chatMessageInput: ChatMessageInput, options?: Parameters<typeof customFetch>[1]): Promise<ChatMessageResult> => {
+
+  return customFetch<ChatMessageResult>(getSendAdminAssessmentChatMessageUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(chatMessageInput)
+  }
+);}
+
+
+
+
+
+export const getSendAdminAssessmentChatMessageMutationKey = () => ['sendAdminAssessmentChatMessage'] as const;
+
+export const getSendAdminAssessmentChatMessageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendAdminAssessmentChatMessage>>, TError,SendAdminAssessmentChatMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendAdminAssessmentChatMessage>>, TError,SendAdminAssessmentChatMessageMutationVariables, TContext> => {
+
+const mutationKey = getSendAdminAssessmentChatMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendAdminAssessmentChatMessage>>, SendAdminAssessmentChatMessageMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  sendAdminAssessmentChatMessage(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendAdminAssessmentChatMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendAdminAssessmentChatMessage>>>
+    export type SendAdminAssessmentChatMessageMutationBody = BodyType<ChatMessageInput>
+    export type SendAdminAssessmentChatMessageMutationError = ErrorType<void>
+    export type SendAdminAssessmentChatMessageMutationVariables = {id: string;data: BodyType<ChatMessageInput>}
+
+    /** @summary Send a message to a completed candidate */
+export const useSendAdminAssessmentChatMessage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendAdminAssessmentChatMessage>>, TError,SendAdminAssessmentChatMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendAdminAssessmentChatMessage>>,
+        TError,
+        SendAdminAssessmentChatMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendAdminAssessmentChatMessageMutationOptions(options), queryClient);
+    }
+
+export const getUpdateAdminAssessmentChatAccessUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/assessment/submissions/${id}/chat-access`
+}
+
+/**
+ * @summary Enable or disable chat for a completed candidate
+ */
+export const updateAdminAssessmentChatAccess = async (id: string,
+    chatAccessUpdate: ChatAccessUpdate, options?: Parameters<typeof customFetch>[1]): Promise<ChatAccessStatus> => {
+
+  return customFetch<ChatAccessStatus>(getUpdateAdminAssessmentChatAccessUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(chatAccessUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateAdminAssessmentChatAccessMutationKey = () => ['updateAdminAssessmentChatAccess'] as const;
+
+export const getUpdateAdminAssessmentChatAccessMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAdminAssessmentChatAccess>>, TError,UpdateAdminAssessmentChatAccessMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateAdminAssessmentChatAccess>>, TError,UpdateAdminAssessmentChatAccessMutationVariables, TContext> => {
+
+const mutationKey = getUpdateAdminAssessmentChatAccessMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateAdminAssessmentChatAccess>>, UpdateAdminAssessmentChatAccessMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateAdminAssessmentChatAccess(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateAdminAssessmentChatAccessMutationResult = NonNullable<Awaited<ReturnType<typeof updateAdminAssessmentChatAccess>>>
+    export type UpdateAdminAssessmentChatAccessMutationBody = BodyType<ChatAccessUpdate>
+    export type UpdateAdminAssessmentChatAccessMutationError = ErrorType<void>
+    export type UpdateAdminAssessmentChatAccessMutationVariables = {id: string;data: BodyType<ChatAccessUpdate>}
+
+    /** @summary Enable or disable chat for a completed candidate */
+export const useUpdateAdminAssessmentChatAccess = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAdminAssessmentChatAccess>>, TError,UpdateAdminAssessmentChatAccessMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateAdminAssessmentChatAccess>>,
+        TError,
+        UpdateAdminAssessmentChatAccessMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateAdminAssessmentChatAccessMutationOptions(options), queryClient);
+    }
 
 export const getGetAdminAssessmentQuestionsUrl = () => {
 
