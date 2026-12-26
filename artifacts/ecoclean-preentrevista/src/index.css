@@ -508,23 +508,14 @@
 .topbar nav a:hover { color: #244c39; }
 .topbar nav .admin-link { display: flex; gap: 8px; align-items: center; color: #284d3b; font-weight: 700; }
 .mobile-menu { display: none; border: 0; background: transparent; color: inherit; cursor: pointer; }
-.hero { min-height: 490px; padding: 72px max(8.4%, calc((100% - 1120px)/2)); display: grid; grid-template-columns: 1.15fr .85fr; align-items: center; gap: 44px; background-color: #e9eee4; position: relative; }
-.hero-copy { max-width: 580px; z-index: 1; }
+.hero { min-height: 490px; padding: 72px max(8.4%, calc((100% - 1120px)/2)); display: grid; grid-template-columns: 1fr; align-items: center; background-color: #e9eee4; position: relative; }
+.hero-copy { max-width: 900px; z-index: 1; }
 .eyebrow { font-size: 10px; font-weight: 600; color: #718477; }
 .hero h1 { margin: 25px 0 18px; font: 700 clamp(43px, 5.6vw, 72px)/1.04 var(--app-font-serif); letter-spacing: -.065em; color: #244333; }
 .hero h1 em, .principle-intro h2 em { font-style: normal; color: #607b53; }
 .hero-lede { max-width: 510px; color: #5c6d61; font-size: 16px; line-height: 1.72; }
 .hero-note { display: flex; align-items: center; gap: 10px; margin-top: 27px; font-size: 12px; color: #5e6e62; }
 .note-dot { height: 7px; width: 7px; background: #82a069; border-radius: 50%; }
-.hero-art { width: min(100%, 395px); aspect-ratio: 1.12; margin: 0 auto; position: relative; border-radius: 46% 54% 47% 53% / 53% 42% 58% 47%; background: #d8e1d4; overflow: hidden; display: grid; place-items: center; transform: rotate(-3deg); }
-.art-ring { position: absolute; width: 67%; aspect-ratio: 1; border: 1px solid #a0b399; border-radius: 50%; }
-.ring-one { transform: translate(-16%, -10%); }
-.ring-two { width: 83%; transform: translate(10%, 12%); border-color: #bac9b3; }
-.art-sun { position: absolute; width: 96px; aspect-ratio: 1; border-radius: 50%; right: 17%; top: 15%; background: #d7b97f; opacity: .82; }
-.art-leaf { width: 185px; height: 200px; border-radius: 90% 0 90% 0; display: grid; place-items: center; color: #476b4f; background: #b7c8ad; transform: rotate(-32deg); box-shadow: 20px 23px 0 #ccd8c5; }
-.art-leaf svg { transform: rotate(25deg); }
-.art-caption { position: absolute; left: 10%; bottom: 16%; font: 600 9px/1.55 var(--app-font-mono); letter-spacing: .13em; color: #57715a; transform: rotate(3deg); }
-.art-index { position: absolute; right: 11%; bottom: 12%; color: #728774; font: 500 9px var(--app-font-mono); transform: rotate(3deg); }
 .roles-section { max-width: 1100px; margin: auto; padding: 82px 36px 92px; }
 .section-heading { display: flex; justify-content: space-between; align-items: end; margin-bottom: 27px; }
 .section-heading h2, .table-heading h2 { margin: 11px 0 0; font: 700 31px/1.15 var(--app-font-serif); letter-spacing: -.045em; }
@@ -767,7 +758,6 @@
   .topbar nav.nav-open { display: grid; gap: 16px; }
   .hero { min-height: 0; padding: 50px 7% 42px; grid-template-columns: 1fr; gap: 30px; }
   .hero h1 { font-size: clamp(43px, 11vw, 64px); }
-  .hero-art { width: min(78%, 320px); }
   .roles-section { padding: 54px 22px 60px; }
   .section-heading { display: block; }
   .section-heading > p { margin-top: 12px; }
@@ -844,10 +834,6 @@ body, .public-shell { background: var(--ec-paper); color: var(--ec-charcoal); }
 .hero { background-color: #e6e8df; }
 .hero h1 { color: var(--ec-charcoal); }
 .hero h1 em, .principle-intro h2 em { color: var(--ec-terracotta); }
-.hero-art { background: #d9ded4; }
-.art-sun { background: #c87a60; }
-.art-leaf { color: var(--ec-paper); background: var(--ec-green); box-shadow: 20px 23px 0 #c9d0c4; }
-.art-caption, .art-index { color: var(--ec-green); }
 .roles-section, .expect-section { color: var(--ec-charcoal); }
 .role-list, .role-option { border-color: var(--ec-stroke); }
 .role-option:hover { background: #eee9df; }
@@ -1244,11 +1230,6 @@ body, .public-shell, .candidate-shell, .admin-shell, .auth-loading, .session-wra
 .progress-label, .question-prompt, .session-footnote, .admin-heading p,
 .submission-table td, .review-prompt, .chat-title-copy p, .chat-page-intro p,
 .chat-access-empty p { color: #c1c0b4; }
-.hero-art { background: #263c2d; }
-.art-ring, .ring-two { border-color: #67836a; }
-.art-sun { background: #bd6c55; opacity: .9; }
-.art-leaf { background: #356246; color: var(--ec-paper); box-shadow: 20px 23px 0 #314536; }
-.art-caption, .art-index { color: #d6d8c9; }
 .roles-section, .expect-section { color: var(--ec-paper); }
 .role-list, .role-option { border-color: #3d443d; }
 .role-option { color: var(--ec-paper); }

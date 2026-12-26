@@ -7,7 +7,7 @@ import { shadcn } from '@clerk/themes';
 import { esES } from '@clerk/localizations';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, CheckCircle2, ChevronRight,
-  Clock3, FileText, Leaf, LockKeyhole, LogOut, Mail, Menu, Paperclip, Plus, RefreshCw, Send, Settings2,
+  Clock3, FileText, LockKeyhole, LogOut, Mail, Menu, Paperclip, Plus, RefreshCw, Send, Settings2,
   ShieldCheck, Users, X,
 } from 'lucide-react';
 import {
@@ -139,12 +139,6 @@ function Home() {
         <h1>Un buen servicio<br />parte con <em>buenas personas.</em></h1>
         <p className="hero-lede">Una conversación breve para conocerte y saber cómo trabajas. Elige el cargo que te interesa y comienza cuando estés listo o lista.</p>
         <div className="hero-note"><span className="note-dot" />Tus respuestas se guardan a medida que avanzas. Una pregunta a la vez.</div>
-      </div>
-      <div className="hero-art" aria-label="Ilustración abstracta sobre cuidado y atención">
-        <div className="art-ring ring-one" /><div className="art-ring ring-two" />
-        <div className="art-sun" /><div className="art-leaf"><Leaf size={90} strokeWidth={1} /></div>
-        <span className="art-caption">EL CUIDADO<br />ESTÁ EN LOS DETALLES</span>
-        <span className="art-index">01 — 03</span>
       </div>
     </section>
     <section className="roles-section page-enter">
