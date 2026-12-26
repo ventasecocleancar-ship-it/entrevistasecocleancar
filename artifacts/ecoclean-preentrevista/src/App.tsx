@@ -100,8 +100,7 @@ const appearance = {
 
 function Brand({ inverse = false }: { inverse?: boolean }) {
   return <Link href="/" className={`brand-lockup ${inverse ? 'brand-inverse' : ''}`} data-testid="link-home">
-    <span className="brand-mark"><Leaf size={18} strokeWidth={2.2} /></span>
-    <span><strong>ecoclean</strong><small>AUTOMÓVILES · PERSONAS PRIMERO</small></span>
+    <img className="brand-logo" src={`${basePath}/ecoclean-car-logo.png`} alt="Ecoclean Car" />
   </Link>;
 }
 
