@@ -49,7 +49,7 @@ Aplicación para recibir postulaciones con preguntas laborales cronometradas y r
 - Mantener el formulario y el panel de administración en español de Chile.
 - Permitir editar preguntas y el tiempo asignado a cada una.
 - Pedir respuestas personales sin IA ni ayuda externa. El tiempo puede desalentar el uso de ayuda, pero no demostrar que no se usó.
-- Enviar las respuestas y documentos de postulantes a `contacto.ecocleancar@gmail.com`.
+- Enviar las respuestas y documentos de postulantes a `reclutamientoecocleancar@gmail.com`.
 
 ## Gotchas
 

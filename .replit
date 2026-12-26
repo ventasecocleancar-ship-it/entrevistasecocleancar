@@ -23,7 +23,7 @@ timeoutMs = 20000
 
 [userenv.shared]
 ADMIN_EMAIL = "contacto.ecocleancar@gmail.com"
-NOTIFICATION_EMAIL = "contacto.ecocleancar@gmail.com"
+NOTIFICATION_EMAIL = "reclutamientoecocleancar@gmail.com"
 
 [nix]
 channel = "stable-25_05"
