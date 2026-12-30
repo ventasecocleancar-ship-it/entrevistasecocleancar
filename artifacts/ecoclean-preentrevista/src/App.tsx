@@ -117,10 +117,27 @@ function ErrorPanel({ message, retry }: { message: string; retry?: () => void })
 }
 function Skeleton({ className = '' }: { className?: string }) { return <div className={`skeleton rounded-xl ${className}`} aria-label="Cargando" />; }
 function RoleName({ role }: { role: string }) { return role === 'shift_manager' ? 'Encargado/a de turno' : 'Trabajador/a de lavado'; }
-function formatInvitationMessage(template: string, fullName: string, role: AssessmentRole) {
+function formatInvitationMessage(
+  template: string,
+  fullName: string,
+  role: AssessmentRole,
+  estimatedMinutes: number,
+  assessmentUrl: string,
+) {
   return template
-    .replaceAll('{{nombre}}', fullName.trim() || 'postulante')
-    .replaceAll('{{cargo}}', role === 'shift_manager' ? 'Encargado/a de turno' : 'Trabajador/a de lavado');
+    .replaceAll('{{nombre}}', fullName.trim())
+    .replaceAll('{{cargo}}', role === 'shift_manager' ? 'Encargado/a de turno' : 'Trabajador/a de lavado')
+    .replaceAll('{{minutos}}', `${estimatedMinutes} minutos`)
+    .replaceAll('{{enlace}}', assessmentUrl)
+    .replace(/Hola\s+,/g, 'Hola,');
+}
+function InvitationMessagePreview({ message }: { message: string }) {
+  const parts = message.split(/(https?:\/\/[^\s]+)/g);
+  return <p data-testid="text-invitation-body" style={{ whiteSpace: 'pre-line' }}>{parts.map((part, index) =>
+    /^https?:\/\//.test(part)
+      ? <a key={`${index}-${part}`} href={part} target="_blank" rel="noreferrer">{part}</a>
+      : part,
+  )}</p>;
 }
 function parseInvitationEmails(value: string) {
   return [...new Set(value.split(/[\s,;]+/).map((email) => email.trim().toLowerCase()).filter(Boolean))];
@@ -528,11 +545,17 @@ function InvitationPage() {
     if (invitationSettings.data) setMessageTemplate(invitationSettings.data.messageTemplate);
   }, [invitationSettings.data?.messageTemplate]);
   const messageNeedsSave = messageTemplate !== invitationSettings.data?.messageTemplate;
-  const personalizedMessage = formatInvitationMessage(messageTemplate, form.fullName ?? '', form.role);
   const recipientEmails = parseInvitationEmails(bulkEmails);
   const invalidBulkEmail = recipientEmails.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
   const estimatedMinutes = assessmentConfig.data?.roles.find((item) => item.id === form.role)?.estimatedMinutes ?? 0;
   const assessmentUrl = `${window.location.origin}${basePath}/apply/${form.role}`;
+  const personalizedMessage = formatInvitationMessage(
+    messageTemplate,
+    bulkMode ? '' : form.fullName ?? '',
+    form.role,
+    estimatedMinutes,
+    assessmentUrl,
+  );
 
   const saveMessageTemplate = () => {
     saveInvitationSettings.mutate(
@@ -614,10 +637,10 @@ function InvitationPage() {
     {invitationSettings.isError && <ErrorPanel message="No pudimos cargar el texto de bienvenida." retry={() => invitationSettings.refetch()} />}
     {!reviewing && invitationSettings.data && <section className="question-card invitation-card invitation-message-editor">
       <Eyebrow>Mensaje para postulantes</Eyebrow>
-      <h2>Texto de bienvenida</h2>
-      <p className="form-intro">Este texto se incluirá en cada correo de invitación. Puedes usar <code>{'{{nombre}}'}</code> y <code>{'{{cargo}}'}</code> para personalizarlo.</p>
-      <label className="field">Saludo y mensaje
-        <textarea data-testid="input-invitation-message" rows={5} maxLength={3000} value={messageTemplate} onChange={(event) => setMessageTemplate(event.target.value)} />
+      <h2>Texto completo del correo</h2>
+      <p className="form-intro">Este cuerpo se usará en invitaciones individuales y por lote, para ambos cargos. Variables disponibles: <code>{'{{nombre}}'}</code>, <code>{'{{cargo}}'}</code>, <code>{'{{minutos}}'}</code> y <code>{'{{enlace}}'}</code>. En el envío por lote, el nombre queda vacío.</p>
+      <label className="field">Mensaje de invitación
+        <textarea data-testid="input-invitation-message" rows={12} maxLength={3000} value={messageTemplate} onChange={(event) => setMessageTemplate(event.target.value)} />
       </label>
       {saveInvitationSettings.isError && <ErrorPanel message="No pudimos guardar el texto de bienvenida." />}
       <div className="form-footer">
@@ -666,12 +689,7 @@ function InvitationPage() {
       {bulkMode && <div className="invitation-bulk-recipients"><strong>Destinatarios</strong><ul>{recipientEmails.map((email) => <li key={email}>{email}</li>)}</ul></div>}
       <article className="invitation-preview">
         <p><strong>Asunto:</strong> Gracias por tu interés en Ecoclean Car · Invitación a preentrevista</p>
-        <p>{bulkMode ? 'Hola,' : `Hola${form.fullName?.trim() ? ` ${form.fullName.trim()}` : ''},`}</p>
-        <p style={{ whiteSpace: 'pre-line' }}>{personalizedMessage}</p>
-        <p>Te tomará aproximadamente <strong>{estimatedMinutes} minutos</strong>. Verás una pregunta a la vez; tus respuestas se guardan automáticamente y puedes avanzar antes si terminas.</p>
-        <p>Te pedimos responder con tus propias palabras, sin usar inteligencia artificial ni ayuda externa. Busca un momento tranquilo para completar la evaluación.</p>
-        <p><strong>Comenzar la preentrevista:</strong><br /><a href={assessmentUrl} target="_blank" rel="noreferrer">{assessmentUrl}</a></p>
-        <p>Gracias por considerar ser parte de Ecoclean Car.<br /><br />Saludos,<br />Equipo de selección<br />Ecoclean Car<br />contacto.ecocleancar@gmail.com</p>
+        <InvitationMessagePreview message={personalizedMessage} />
       </article>
       <div className="form-footer invitation-actions">
         <Button type="button" className="button-secondary" onClick={() => { setReviewing(false); sendInvitation.reset(); }}>Editar datos</Button>

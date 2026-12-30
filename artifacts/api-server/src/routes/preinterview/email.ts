@@ -17,10 +17,15 @@ function formatInvitationMessage(
   template: string,
   fullName: string | undefined,
   role: AssessmentRole,
+  estimatedMinutes: number,
+  assessmentUrl: string,
 ): string {
   return template
-    .replaceAll("{{nombre}}", fullName?.trim() || "postulante")
-    .replaceAll("{{cargo}}", formatRole(role));
+    .replaceAll("{{nombre}}", fullName?.trim() ?? "")
+    .replaceAll("{{cargo}}", formatRole(role))
+    .replaceAll("{{minutos}}", `${estimatedMinutes} minutos`)
+    .replaceAll("{{enlace}}", assessmentUrl)
+    .replace(/Hola\s+,/g, "Hola,");
 }
 
 let transporter: Transporter | undefined;
@@ -225,26 +230,13 @@ export async function sendCandidateInvitationEmail({
   messageTemplate: string;
 }): Promise<void> {
   const safeName = fullName?.replace(/\s+/g, " ").trim();
-  const greeting = safeName ? `Hola ${safeName},` : "Hola,";
-  const lines = [
-    greeting,
-    "",
-    formatInvitationMessage(messageTemplate, safeName, role),
-    "",
-    `Te tomará aproximadamente ${estimatedMinutes} minutos. Verás una pregunta a la vez; tus respuestas se guardan automáticamente y puedes avanzar antes si terminas.`,
-    "",
-    "Te pedimos responder con tus propias palabras, sin usar inteligencia artificial ni ayuda externa. Busca un momento tranquilo para completar la evaluación.",
-    "",
-    "Comenzar la preentrevista:",
+  const body = formatInvitationMessage(
+    messageTemplate,
+    safeName,
+    role,
+    estimatedMinutes,
     assessmentUrl,
-    "",
-    "Gracias por considerar ser parte de Ecoclean Car.",
-    "",
-    "Saludos,",
-    "Equipo de selección",
-    "Ecoclean Car",
-    "contacto.ecocleancar@gmail.com",
-  ];
+  );
   const replyTo = process.env.NOTIFICATION_EMAIL?.trim();
   const { user } = getGmailCredentials();
   await getTransporter().sendMail({
@@ -252,7 +244,7 @@ export async function sendCandidateInvitationEmail({
     to: email,
     ...(replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo) ? { replyTo } : {}),
     subject: "Gracias por tu interés en Ecoclean Car · Invitación a preentrevista",
-    text: lines.join("\r\n"),
+    text: body,
   });
 }
 

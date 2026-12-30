@@ -869,7 +869,23 @@ async function getOrCreateInvitationSettings() {
     .from(assessmentInvitationSettingsTable)
     .where(eq(assessmentInvitationSettingsTable.id, id))
     .limit(1);
-  if (existing) return existing;
+  if (existing) {
+    if (existing.messageTemplate.includes("{{enlace}}")) return existing;
+
+    const defaultParagraphs = DEFAULT_INVITATION_MESSAGE_TEMPLATE.split("\n\n");
+    const migratedTemplate = [
+      "Hola {{nombre}},",
+      existing.messageTemplate.trim(),
+      ...defaultParagraphs.slice(2),
+    ].join("\n\n");
+    const [migrated] = await db
+      .update(assessmentInvitationSettingsTable)
+      .set({ messageTemplate: migratedTemplate, updatedAt: new Date() })
+      .where(eq(assessmentInvitationSettingsTable.id, id))
+      .returning();
+    if (!migrated) throw new Error("No pudimos actualizar el mensaje de invitación.");
+    return migrated;
+  }
 
   await db
     .insert(assessmentInvitationSettingsTable)

@@ -1,7 +1,23 @@
 import type { AssessmentRole } from "@workspace/db";
 
 export const DEFAULT_INVITATION_MESSAGE_TEMPLATE =
-  "Gracias por tu interés en formar parte de Ecoclean Car. Como siguiente paso, te invitamos a completar la preentrevista en línea para el cargo de {{cargo}}.";
+  `Hola {{nombre}},
+
+Gracias por tu interés en formar parte de Ecoclean Car. Como siguiente paso, te invitamos a completar la preentrevista en línea para el cargo de {{cargo}}.
+
+Te tomará aproximadamente {{minutos}}. Verás una pregunta a la vez; tus respuestas se guardan automáticamente y puedes avanzar antes si terminas.
+
+Te pedimos responder con tus propias palabras, sin usar inteligencia artificial ni ayuda externa. Busca un momento tranquilo para completar la evaluación.
+
+Comenzar la preentrevista:
+{{enlace}}
+
+Gracias por considerar ser parte de Ecoclean Car.
+
+Saludos,
+Equipo de selección
+Ecoclean Car
+reclutamientoecocleancar@gmail.com`;
 
 export type DefaultQuestion = {
   id: string;
