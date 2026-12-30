@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { ReplitConnectors } from "@replit/connectors-sdk";
+import nodemailer from "nodemailer";
+import type { Transporter } from "nodemailer";
 import { and, eq, isNull } from "drizzle-orm";
 import {
   assessmentAnswersTable,
@@ -9,14 +9,31 @@ import {
 import type { AssessmentRole } from "@workspace/db";
 import { logger } from "../../lib/logger";
 
-const connectors = new ReplitConnectors();
-
 function formatRole(role: AssessmentRole): string {
   return role === "shift_manager" ? "Encargado/a de turno" : "Trabajador/a de lavado";
 }
 
-function encodeHeader(value: string): string {
-  return `=?UTF-8?B?${Buffer.from(value, "utf8").toString("base64")}?=`;
+let transporter: Transporter | undefined;
+
+function getGmailCredentials(): { user: string; pass: string } {
+  const user = process.env.GMAIL_USER?.trim();
+  const pass = process.env.GMAIL_APP_PASSWORD?.trim();
+  if (!user || !pass) {
+    throw new Error("Configura GMAIL_USER y GMAIL_APP_PASSWORD para enviar correos.");
+  }
+  return { user, pass };
+}
+
+function getTransporter(): Transporter {
+  if (transporter) return transporter;
+  const { user, pass } = getGmailCredentials();
+  transporter = nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    auth: { user, pass },
+  });
+  return transporter;
 }
 
 export type CandidateDocumentCategory = "recommendation" | "criminalRecord" | "additional";
@@ -33,10 +50,6 @@ const documentCategoryLabels: Record<CandidateDocumentCategory, string> = {
   criminalRecord: "Certificado de antecedentes",
   additional: "Archivo adicional",
 };
-
-function wrapBase64(value: string): string {
-  return value.match(/.{1,76}/g)?.join("\r\n") ?? "";
-}
 
 function safeAttachmentFilename(category: CandidateDocumentCategory, originalName: string): string {
   const extension = originalName.toLowerCase().match(/\.(pdf|jpe?g|png)$/)?.[0] ?? ".bin";
@@ -67,7 +80,6 @@ export async function sendCandidateDocumentsEmail({
   }
 
   const replyTo = process.env.NOTIFICATION_EMAIL?.trim();
-  const boundary = `ecoclean-${randomUUID()}`;
   const body = [
     "Documentos adjuntos para una postulación de Ecoclean Car.",
     "",
@@ -84,54 +96,19 @@ export async function sendCandidateDocumentsEmail({
     "Estos documentos se enviaron desde el formulario de preentrevista.",
   ].join("\r\n");
 
-  const mimeParts = attachments.map((attachment) => {
-    const filename = safeAttachmentFilename(attachment.category, attachment.originalName);
-    const asciiFilename = filename.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "_");
-    const encodedFilename = encodeURIComponent(filename);
-    return [
-      `--${boundary}`,
-      `Content-Type: ${attachment.contentType}; name="${asciiFilename}"; name*=UTF-8''${encodedFilename}`,
-      `Content-Disposition: attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodedFilename}`,
-      "Content-Transfer-Encoding: base64",
-      "",
-      wrapBase64(attachment.buffer.toString("base64")),
-    ].join("\r\n");
+  const { user } = getGmailCredentials();
+  await getTransporter().sendMail({
+    from: { name: "Ecoclean Car", address: user },
+    to: recipient,
+    ...(replyTo && replyTo !== recipient ? { replyTo } : {}),
+    subject: `Documentos de postulación Ecoclean Car · ${fullName}`,
+    text: body,
+    attachments: attachments.map((attachment) => ({
+      filename: safeAttachmentFilename(attachment.category, attachment.originalName),
+      content: attachment.buffer,
+      contentType: attachment.contentType,
+    })),
   });
-
-  const headers = [
-    `To: ${recipient}`,
-    ...(replyTo && replyTo !== recipient ? [`Reply-To: ${replyTo}`] : []),
-    `Subject: ${encodeHeader(`Documentos de postulación Ecoclean Car · ${fullName}`)}`,
-    "MIME-Version: 1.0",
-    `Content-Type: multipart/mixed; boundary="${boundary}"`,
-  ];
-  const message = [
-    ...headers,
-    "",
-    `--${boundary}`,
-    "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: 8bit",
-    "",
-    body,
-    ...mimeParts,
-    `--${boundary}--`,
-    "",
-  ].join("\r\n");
-
-  const response = await connectors.proxy(
-    "google-mail",
-    "/gmail/v1/users/me/messages/send",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ raw: Buffer.from(message, "utf8").toString("base64url") }),
-    },
-  );
-
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Gmail respondió ${response.status}: ${detail.slice(0, 300)}`);
-  }
 }
 
 export async function sendSubmissionNotification(sessionId: string): Promise<void> {
@@ -189,30 +166,13 @@ export async function sendSubmissionNotification(sessionId: string): Promise<voi
       `Identificador interno: ${claim.id}`,
     ];
 
-    const message = [
-      `To: ${recipient}`,
-      `Subject: ${encodeHeader(`Nueva evaluación Ecoclean Car · ${claim.fullName}`)}`,
-      "MIME-Version: 1.0",
-      "Content-Type: text/plain; charset=UTF-8",
-      "Content-Transfer-Encoding: 8bit",
-      "",
-      lines.join("\r\n"),
-    ].join("\r\n");
-
-    const response = await connectors.proxy(
-      "google-mail",
-      "/gmail/v1/users/me/messages/send",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ raw: Buffer.from(message, "utf8").toString("base64url") }),
-      },
-    );
-
-    if (!response.ok) {
-      const detail = await response.text();
-      throw new Error(`Gmail respondió ${response.status}: ${detail.slice(0, 300)}`);
-    }
+    const { user } = getGmailCredentials();
+    await getTransporter().sendMail({
+      from: { name: "Ecoclean Car", address: user },
+      to: recipient,
+      subject: `Nueva evaluación Ecoclean Car · ${claim.fullName}`,
+      text: lines.join("\r\n"),
+    });
 
     await db
       .update(assessmentSessionsTable)
@@ -272,33 +232,13 @@ export async function sendCandidateInvitationEmail({
     "contacto.ecocleancar@gmail.com",
   ];
   const replyTo = process.env.NOTIFICATION_EMAIL?.trim();
-  const headers = [`To: ${email}`];
-  if (replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo)) {
-    headers.push(`Reply-To: ${replyTo}`);
-  }
-  const message = [
-    ...headers,
-    `Subject: ${encodeHeader("Gracias por tu interés en Ecoclean Car · Invitación a preentrevista")}`,
-    "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: 8bit",
-    "",
-    lines.join("\r\n"),
-  ].join("\r\n");
-
-  const response = await connectors.proxy(
-    "google-mail",
-    "/gmail/v1/users/me/messages/send",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ raw: Buffer.from(message, "utf8").toString("base64url") }),
-    },
-  );
-
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Gmail respondió ${response.status}: ${detail.slice(0, 300)}`);
-  }
+  const { user } = getGmailCredentials();
+  await getTransporter().sendMail({
+    from: { name: "Ecoclean Car", address: user },
+    to: email,
+    ...(replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo) ? { replyTo } : {}),
+    subject: "Gracias por tu interés en Ecoclean Car · Invitación a preentrevista",
+    text: lines.join("\r\n"),
+  });
 }
 
