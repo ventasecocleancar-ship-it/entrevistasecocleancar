@@ -41,6 +41,8 @@ function getTransporter(): Transporter {
     host: "smtp.gmail.com",
     port: 465,
     secure: true,
+    pool: true,
+    maxConnections: 3,
     auth: { user, pass },
   });
   return transporter;

@@ -209,6 +209,35 @@ export interface AssessmentInvitationResult {
   role: AssessmentRole;
 }
 
+export interface BulkAssessmentInvitationInput {
+  /**
+     * @minItems 1
+     * @maxItems 25
+     * @items.maxLength 320
+     */
+  emails: string[];
+  role: AssessmentRole;
+}
+
+export type BulkAssessmentInvitationRecipientResultStatus = typeof BulkAssessmentInvitationRecipientResultStatus[keyof typeof BulkAssessmentInvitationRecipientResultStatus];
+
+
+export const BulkAssessmentInvitationRecipientResultStatus = {
+  sent: 'sent',
+  failed: 'failed',
+} as const;
+
+export interface BulkAssessmentInvitationRecipientResult {
+  email: string;
+  status: BulkAssessmentInvitationRecipientResultStatus;
+}
+
+export interface BulkAssessmentInvitationResult {
+  sentCount: number;
+  failedCount: number;
+  results: BulkAssessmentInvitationRecipientResult[];
+}
+
 export interface AdminSubmissionsResponse {
   submissions: AdminSubmission[];
 }

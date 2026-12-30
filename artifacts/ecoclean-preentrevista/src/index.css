@@ -722,6 +722,7 @@
 .detail-heading h1 { font-size: 38px; }
 .invitation-card { max-width: 820px; margin: 0 auto; }
 .invitation-message-editor { margin-bottom: 17px; }
+.invitation-mode { width: fit-content; }
 .invitation-card h2 { color: #294737; font: 700 27px var(--app-font-serif); letter-spacing: -.04em; margin: 10px 0 6px; }
 .invitation-form { display: grid; gap: 18px; }
 .invitation-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 21px 0; }
@@ -735,6 +736,10 @@
 .invitation-preview a { color: #315a47; overflow-wrap: anywhere; }
 .invitation-success { display: flex; align-items: center; gap: 10px; max-width: 820px; margin: 0 auto 18px; padding: 13px 16px; border: 1px solid #cfdcca; border-radius: 9px; background: #edf3e9; color: #416046; font-size: 12px; }
 .invitation-success svg { flex: 0 0 auto; }
+.invitation-partial { border-color: #e5d5b7; background: #f8f0e3; color: #775c32; }
+.invitation-partial ul { margin: 8px 0 0; padding-left: 20px; }
+.invitation-bulk-recipients { margin: 14px 0; padding: 12px 15px; border: 1px solid #e1dfd5; border-radius: 9px; background: #f5f5ee; color: #68766b; font-size: 11px; }
+.invitation-bulk-recipients ul { max-height: 150px; overflow: auto; margin: 8px 0 0; padding-left: 20px; }
 .invitation-dev-warning { display: flex; align-items: flex-start; gap: 10px; max-width: 820px; margin: 22px auto 0; padding: 13px 15px; border: 1px solid #e8ddc7; border-radius: 9px; background: #f8f2e8; color: #836a43; font-size: 11px; line-height: 1.6; }
 .invitation-dev-warning svg { flex: 0 0 auto; margin-top: 1px; }
 .invitation-actions { justify-content: flex-end; }
@@ -1335,6 +1340,8 @@ body, .public-shell, .candidate-shell, .admin-shell, .auth-loading, .session-wra
 .invitation-summary > div { background: #292e29; border-color: #454c44; }
 .invitation-summary span { color: #b9baaf; }
 .invitation-summary strong, .invitation-preview strong { color: #eee7d9; }
+.invitation-partial { background: #3b3124; border-color: #765a38; color: #ead2a6; }
+.invitation-bulk-recipients { background: #292e29; border-color: #454c44; color: #ddd8ca; }
 .invitation-preview a { color: #d6a08c; }
 .invitation-dev-warning { background: #3b3124; border-color: #765a38; color: #ead2a6; }
 .candidate-summary > div { border-color: #41473f; }

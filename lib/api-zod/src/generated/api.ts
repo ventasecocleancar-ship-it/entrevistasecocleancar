@@ -449,6 +449,31 @@ export const SendAssessmentInvitationResponse = zod.object({
 
 
 /**
+ * @summary Send separate assessment invitations to multiple candidates
+ */
+export const sendBulkAssessmentInvitationsBodyEmailsItemMax = 320;
+
+export const sendBulkAssessmentInvitationsBodyEmailsMin = 1;
+export const sendBulkAssessmentInvitationsBodyEmailsMax = 25;
+
+
+
+export const SendBulkAssessmentInvitationsBody = zod.object({
+  "emails": zod.array(zod.email().max(sendBulkAssessmentInvitationsBodyEmailsItemMax)).min(sendBulkAssessmentInvitationsBodyEmailsMin).max(sendBulkAssessmentInvitationsBodyEmailsMax),
+  "role": zod.enum(['worker', 'shift_manager'])
+})
+
+export const SendBulkAssessmentInvitationsResponse = zod.object({
+  "sentCount": zod.int(),
+  "failedCount": zod.int(),
+  "results": zod.array(zod.object({
+  "email": zod.email(),
+  "status": zod.enum(['sent', 'failed'])
+}))
+})
+
+
+/**
  * @summary List candidate submissions
  */
 export const ListAssessmentSubmissionsResponse = zod.object({

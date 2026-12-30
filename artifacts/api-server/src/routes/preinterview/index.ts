@@ -16,6 +16,7 @@ import {
   AdvanceAssessmentSessionResponse,
   AdvanceAssessmentSessionBody,
   AdvanceAssessmentSessionParams,
+  BulkAssessmentInvitationResult,
   BeginAssessmentQuestionnaireParams,
   BeginAssessmentQuestionnaireResponse,
   GetAdminAssessmentChatMessagesParams,
@@ -37,6 +38,8 @@ import {
   SaveAdminAssessmentQuestionsBody,
   SaveAssessmentInvitationSettingsBody,
   SaveAssessmentInvitationSettingsResponse,
+  SendBulkAssessmentInvitationsBody,
+  SendBulkAssessmentInvitationsResponse,
   SaveAssessmentAnswerResponse,
   SaveAssessmentAnswerBody,
   SaveAssessmentAnswerParams,
@@ -971,6 +974,70 @@ adminRouter.post("/assessment/invitations", async (req, res): Promise<void> => {
     sent: true,
     recipient: parsed.data.email,
     role: parsed.data.role,
+  }));
+});
+
+adminRouter.post("/assessment/invitations/bulk", async (req, res): Promise<void> => {
+  const parsed = SendBulkAssessmentInvitationsBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const emails = [...new Set(parsed.data.emails.map((email) => email.trim().toLowerCase()))];
+  const originHeader = req.get("origin");
+  let origin: string;
+  try {
+    if (!originHeader) throw new Error("Missing origin");
+    const parsedOrigin = new URL(originHeader);
+    if (
+      (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") ||
+      parsedOrigin.origin !== originHeader
+    ) {
+      throw new Error("Invalid origin");
+    }
+    origin = parsedOrigin.origin;
+  } catch {
+    res.status(400).json({ error: "No pudimos determinar el enlace de la postulación." });
+    return;
+  }
+
+  const questions = await listQuestions();
+  const activeQuestions = questions.filter(
+    (question) => question.role === parsed.data.role && question.active,
+  );
+  if (activeQuestions.length === 0) {
+    res.status(400).json({ error: "Este cargo todavía no tiene preguntas activas." });
+    return;
+  }
+
+  const estimatedMinutes = Math.ceil(
+    activeQuestions.reduce((total, question) => total + question.timeLimitSeconds, 0) / 60,
+  );
+  const assessmentUrl = new URL(`/apply/${parsed.data.role}`, `${origin}/`).toString();
+  const invitationSettings = await getOrCreateInvitationSettings();
+  const results: BulkAssessmentInvitationResult["results"] = [];
+
+  for (const email of emails) {
+    try {
+      await sendCandidateInvitationEmail({
+        email,
+        role: parsed.data.role,
+        estimatedMinutes,
+        assessmentUrl,
+        messageTemplate: invitationSettings.messageTemplate,
+      });
+      results.push({ email, status: "sent" });
+    } catch (error) {
+      req.log.error({ err: error, role: parsed.data.role }, "Candidate bulk invitation email failed");
+      results.push({ email, status: "failed" });
+    }
+  }
+
+  res.json(SendBulkAssessmentInvitationsResponse.parse({
+    sentCount: results.filter((result) => result.status === "sent").length,
+    failedCount: results.filter((result) => result.status === "failed").length,
+    results,
   }));
 });
 

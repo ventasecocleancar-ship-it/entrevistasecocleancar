@@ -36,6 +36,8 @@ import type {
   AssessmentOverview,
   AssessmentSessionCreated,
   AssessmentSessionState,
+  BulkAssessmentInvitationInput,
+  BulkAssessmentInvitationResult,
   CandidateDocumentsInput,
   CandidateDocumentsResult,
   ChatAccessStatus,
@@ -1737,6 +1739,78 @@ export const useSendAssessmentInvitation = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getSendAssessmentInvitationMutationOptions(options), queryClient);
+    }
+
+export const getSendBulkAssessmentInvitationsUrl = () => {
+
+
+
+
+  return `/api/admin/assessment/invitations/bulk`
+}
+
+/**
+ * @summary Send separate assessment invitations to multiple candidates
+ */
+export const sendBulkAssessmentInvitations = async (bulkAssessmentInvitationInput: BulkAssessmentInvitationInput, options?: Parameters<typeof customFetch>[1]): Promise<BulkAssessmentInvitationResult> => {
+
+  return customFetch<BulkAssessmentInvitationResult>(getSendBulkAssessmentInvitationsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(bulkAssessmentInvitationInput)
+  }
+);}
+
+
+
+
+
+export const getSendBulkAssessmentInvitationsMutationKey = () => ['sendBulkAssessmentInvitations'] as const;
+
+export const getSendBulkAssessmentInvitationsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendBulkAssessmentInvitations>>, TError,SendBulkAssessmentInvitationsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendBulkAssessmentInvitations>>, TError,SendBulkAssessmentInvitationsMutationVariables, TContext> => {
+
+const mutationKey = getSendBulkAssessmentInvitationsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendBulkAssessmentInvitations>>, SendBulkAssessmentInvitationsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  sendBulkAssessmentInvitations(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendBulkAssessmentInvitationsMutationResult = NonNullable<Awaited<ReturnType<typeof sendBulkAssessmentInvitations>>>
+    export type SendBulkAssessmentInvitationsMutationBody = BodyType<BulkAssessmentInvitationInput>
+    export type SendBulkAssessmentInvitationsMutationError = ErrorType<void>
+    export type SendBulkAssessmentInvitationsMutationVariables = {data: BodyType<BulkAssessmentInvitationInput>}
+
+    /** @summary Send separate assessment invitations to multiple candidates */
+export const useSendBulkAssessmentInvitations = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendBulkAssessmentInvitations>>, TError,SendBulkAssessmentInvitationsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendBulkAssessmentInvitations>>,
+        TError,
+        SendBulkAssessmentInvitationsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendBulkAssessmentInvitationsMutationOptions(options), queryClient);
     }
 
 export const getListAssessmentSubmissionsUrl = () => {

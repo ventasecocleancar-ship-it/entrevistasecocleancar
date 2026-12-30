@@ -31,9 +31,10 @@ import {
   useSendCandidateDocuments,
   useSendAssessmentInvitation,
   useSaveAssessmentInvitationSettings,
+  useSendBulkAssessmentInvitations,
   useStartAssessmentSession,
 } from '@workspace/api-client-react';
-import type { AssessmentInvitationInput, AssessmentQuestion, AssessmentRole, CandidateDocumentsInput, StartAssessmentInput } from '@workspace/api-client-react';
+import type { AssessmentInvitationInput, AssessmentQuestion, AssessmentRole, BulkAssessmentInvitationResult, CandidateDocumentsInput, StartAssessmentInput } from '@workspace/api-client-react';
 import { Route, Switch, Link, Redirect, useLocation, useParams, Router as WouterRouter } from 'wouter';
 import PrivateChat from '@/components/PrivateChat';
 import NotFound from '@/pages/not-found';
@@ -120,6 +121,9 @@ function formatInvitationMessage(template: string, fullName: string, role: Asses
   return template
     .replaceAll('{{nombre}}', fullName.trim() || 'postulante')
     .replaceAll('{{cargo}}', role === 'shift_manager' ? 'Encargado/a de turno' : 'Trabajador/a de lavado');
+}
+function parseInvitationEmails(value: string) {
+  return [...new Set(value.split(/[\s,;]+/).map((email) => email.trim().toLowerCase()).filter(Boolean))];
 }
 function formatNumber(value: number) { return new Intl.NumberFormat('es-CL').format(value); }
 function dateLabel(date?: string | null) {
@@ -505,6 +509,7 @@ function InvitationPage() {
   });
   const saveInvitationSettings = useSaveAssessmentInvitationSettings();
   const sendInvitation = useSendAssessmentInvitation();
+  const sendBulkInvitations = useSendBulkAssessmentInvitations();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<AssessmentInvitationInput>({
     email: '',
@@ -513,6 +518,10 @@ function InvitationPage() {
   });
   const [reviewing, setReviewing] = useState(false);
   const [sentTo, setSentTo] = useState('');
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkEmails, setBulkEmails] = useState('');
+  const [bulkResult, setBulkResult] = useState<BulkAssessmentInvitationResult | null>(null);
+  const [invitationFormError, setInvitationFormError] = useState('');
   const [messageTemplate, setMessageTemplate] = useState('');
   const [messageSavedStamp, setMessageSavedStamp] = useState('');
   useEffect(() => {
@@ -520,6 +529,8 @@ function InvitationPage() {
   }, [invitationSettings.data?.messageTemplate]);
   const messageNeedsSave = messageTemplate !== invitationSettings.data?.messageTemplate;
   const personalizedMessage = formatInvitationMessage(messageTemplate, form.fullName ?? '', form.role);
+  const recipientEmails = parseInvitationEmails(bulkEmails);
+  const invalidBulkEmail = recipientEmails.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
   const estimatedMinutes = assessmentConfig.data?.roles.find((item) => item.id === form.role)?.estimatedMinutes ?? 0;
   const assessmentUrl = `${window.location.origin}${basePath}/apply/${form.role}`;
 
@@ -537,12 +548,42 @@ function InvitationPage() {
   const review = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (messageNeedsSave || !invitationSettings.data) return;
+    setInvitationFormError('');
+    if (bulkMode) {
+      if (recipientEmails.length === 0) {
+        setInvitationFormError('Ingresa al menos un correo electrónico.');
+        return;
+      }
+      if (invalidBulkEmail) {
+        setInvitationFormError('Revisa el formato de los correos electrónicos.');
+        return;
+      }
+      if (recipientEmails.length > 25) {
+        setInvitationFormError('Puedes enviar hasta 25 invitaciones en cada lote.');
+        return;
+      }
+    }
     sendInvitation.reset();
+    sendBulkInvitations.reset();
     setSentTo('');
+    setBulkResult(null);
     setReviewing(true);
   };
   const send = () => {
     if (messageNeedsSave || !invitationSettings.data) return;
+    if (bulkMode) {
+      sendBulkInvitations.mutate(
+        { data: { emails: recipientEmails, role: form.role } },
+        {
+          onSuccess: (result) => {
+            setBulkResult(result);
+            setReviewing(false);
+            setBulkEmails('');
+          },
+        },
+      );
+      return;
+    }
     sendInvitation.mutate(
       { data: { ...form, email: form.email.trim(), fullName: form.fullName?.trim() || undefined } },
       {
@@ -557,11 +598,18 @@ function InvitationPage() {
 
   return <main className="admin-content page-enter">
     <div className="admin-heading">
-      <div><Eyebrow>Selección / postulaciones</Eyebrow><h1>Enviar invitación</h1><p>Envía a una persona el enlace de preentrevista para el cargo indicado.</p></div>
+      <div><Eyebrow>Selección / postulaciones</Eyebrow><h1>Enviar invitación</h1><p>Envía el enlace de preentrevista a una o varias personas.</p></div>
       <Link href="/admin" className="button button-secondary"><ArrowLeft size={16} /> Volver al resumen</Link>
     </div>
     {sentTo && <div className="invitation-success" role="status"><CheckCircle2 size={18} /><span>Invitación enviada a <strong>{sentTo}</strong>.</span></div>}
+    {bulkResult && <div className={`invitation-success ${bulkResult.failedCount ? 'invitation-partial' : ''}`} role="status" data-testid="status-bulk-invitation-results">
+      <CheckCircle2 size={18} />
+      <div><span>Enviadas: <strong>{bulkResult.sentCount}</strong> · No enviadas: <strong>{bulkResult.failedCount}</strong>.</span>
+        {bulkResult.failedCount > 0 && <ul>{bulkResult.results.filter((result) => result.status === 'failed').map((result) => <li key={result.email}>{result.email}</li>)}</ul>}
+      </div>
+    </div>}
     {sendInvitation.isError && <ErrorPanel message="No pudimos confirmar el envío. Revisa la conexión de Gmail antes de volver a intentarlo." />}
+    {sendBulkInvitations.isError && <ErrorPanel message="No pudimos procesar el lote de invitaciones. Revisa la conexión de Gmail e inténtalo nuevamente." />}
     {assessmentConfig.isError && <ErrorPanel message="No pudimos cargar la duración de las evaluaciones." retry={() => assessmentConfig.refetch()} />}
     {invitationSettings.isError && <ErrorPanel message="No pudimos cargar el texto de bienvenida." retry={() => invitationSettings.refetch()} />}
     {!reviewing && invitationSettings.data && <section className="question-card invitation-card invitation-message-editor">
@@ -582,12 +630,19 @@ function InvitationPage() {
       <h2>¿A quién quieres invitar?</h2>
       <p className="form-intro">El correo no se envía hasta que revises y confirmes la invitación en el siguiente paso.</p>
       <form className="invitation-form" onSubmit={review}>
-        <label className="field">Nombre <span className="optional">Opcional</span>
+        <div className="role-switch invitation-mode" role="group" aria-label="Cantidad de destinatarios">
+          <button type="button" className={!bulkMode ? 'selected' : ''} aria-pressed={!bulkMode} data-testid="button-invite-single" onClick={() => { setBulkMode(false); setInvitationFormError(''); }}>Una persona</button>
+          <button type="button" className={bulkMode ? 'selected' : ''} aria-pressed={bulkMode} data-testid="button-invite-bulk" onClick={() => { setBulkMode(true); setInvitationFormError(''); }}>Varias personas</button>
+        </div>
+        {!bulkMode && <label className="field">Nombre <span className="optional">Opcional</span>
           <input autoComplete="name" maxLength={160} value={form.fullName ?? ''} onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))} placeholder="Nombre de la persona" />
-        </label>
-        <label className="field">Correo electrónico <span className="required">*</span>
+        </label>}
+        {!bulkMode ? <label className="field">Correo electrónico <span className="required">*</span>
           <input required type="email" autoComplete="email" maxLength={320} value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} placeholder="nombre@correo.cl" />
-        </label>
+        </label> : <label className="field">Correos electrónicos <span className="required">*</span>
+          <textarea data-testid="input-bulk-invitation-emails" rows={6} value={bulkEmails} onChange={(event) => { setBulkEmails(event.target.value); setInvitationFormError(''); }} placeholder="persona1@correo.cl, persona2@correo.cl" />
+          <small>Un correo por línea, hasta 25 personas. Cada postulante recibe un correo separado y no ve las otras direcciones.</small>
+        </label>}
         <label className="field">Cargo <span className="required">*</span>
           <select value={form.role} onChange={(event) => setForm((current) => ({ ...current, role: event.target.value as AssessmentRole }))}>
             <option value="worker">Trabajador/a de lavado</option>
@@ -598,18 +653,20 @@ function InvitationPage() {
           <span><Mail size={15} /> Se enviará desde el Gmail conectado a Ecoclean Car.</span>
           <Button type="submit" disabled={assessmentConfig.isLoading || invitationSettings.isLoading || saveInvitationSettings.isPending || messageNeedsSave || !estimatedMinutes}><span>Revisar invitación</span><ArrowRight size={16} /></Button>
         </div>
+        {invitationFormError && <p className="inline-error" role="alert" data-testid="status-bulk-invitation-error">{invitationFormError}</p>}
       </form>
     </section> : <section className="question-card invitation-card">
       <Eyebrow>02 / Revisión del mensaje</Eyebrow>
       <h2>Confirma la invitación</h2>
       <div className="invitation-summary">
-        <div><span>Para</span><strong>{form.email}</strong></div>
+        <div><span>Para</span><strong>{bulkMode ? `${recipientEmails.length} postulantes` : form.email}</strong></div>
         <div><span>Cargo</span><strong><RoleName role={form.role} /></strong></div>
         <div><span>Duración estimada</span><strong>{estimatedMinutes} minutos</strong></div>
       </div>
+      {bulkMode && <div className="invitation-bulk-recipients"><strong>Destinatarios</strong><ul>{recipientEmails.map((email) => <li key={email}>{email}</li>)}</ul></div>}
       <article className="invitation-preview">
         <p><strong>Asunto:</strong> Gracias por tu interés en Ecoclean Car · Invitación a preentrevista</p>
-        <p>Hola{form.fullName?.trim() ? ` ${form.fullName.trim()}` : ''},</p>
+        <p>{bulkMode ? 'Hola,' : `Hola${form.fullName?.trim() ? ` ${form.fullName.trim()}` : ''},`}</p>
         <p style={{ whiteSpace: 'pre-line' }}>{personalizedMessage}</p>
         <p>Te tomará aproximadamente <strong>{estimatedMinutes} minutos</strong>. Verás una pregunta a la vez; tus respuestas se guardan automáticamente y puedes avanzar antes si terminas.</p>
         <p>Te pedimos responder con tus propias palabras, sin usar inteligencia artificial ni ayuda externa. Busca un momento tranquilo para completar la evaluación.</p>
@@ -618,7 +675,7 @@ function InvitationPage() {
       </article>
       <div className="form-footer invitation-actions">
         <Button type="button" className="button-secondary" onClick={() => { setReviewing(false); sendInvitation.reset(); }}>Editar datos</Button>
-        <Button type="button" disabled={sendInvitation.isPending || messageNeedsSave} onClick={send}>{sendInvitation.isPending ? 'Enviando…' : <><Send size={16} /> Confirmar y enviar</>}</Button>
+        <Button type="button" disabled={sendInvitation.isPending || sendBulkInvitations.isPending || messageNeedsSave} onClick={send}>{sendInvitation.isPending || sendBulkInvitations.isPending ? 'Enviando…' : <><Send size={16} /> {bulkMode ? `Enviar a ${recipientEmails.length} personas` : 'Confirmar y enviar'}</>}</Button>
       </div>
     </section>}
     {import.meta.env.DEV && <div className="invitation-dev-warning" role="note"><Mail size={16} /><span>Estás en la vista previa de desarrollo. Si envías ahora, el correo será real y el enlace apuntará a esta vista previa. Para invitar postulantes, publica la app y envía la invitación desde el sitio publicado.</span></div>}

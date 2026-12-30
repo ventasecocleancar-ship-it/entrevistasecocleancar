@@ -418,6 +418,26 @@ paths:
           description: Invalid invitation details or application origin
         "502":
           description: Gmail could not send the invitation
+  /admin/assessment/invitations/bulk:
+    post:
+      operationId: sendBulkAssessmentInvitations
+      tags: [admin]
+      summary: Send separate assessment invitations to multiple candidates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkAssessmentInvitationInput"
+      responses:
+        "200":
+          description: Per-recipient invitation results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkAssessmentInvitationResult"
+        "400":
+          description: Invalid bulk invitation details or application origin
   /admin/assessment/submissions:
     get:
       operationId: listAssessmentSubmissions
@@ -706,6 +726,42 @@ components:
         role:
           $ref: "#/components/schemas/AssessmentRole"
       required: [sent, recipient, role]
+    BulkAssessmentInvitationInput:
+      type: object
+      properties:
+        emails:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items:
+            type: string
+            format: email
+            maxLength: 320
+        role:
+          $ref: "#/components/schemas/AssessmentRole"
+      required: [emails, role]
+    BulkAssessmentInvitationRecipientResult:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        status:
+          type: string
+          enum: [sent, failed]
+      required: [email, status]
+    BulkAssessmentInvitationResult:
+      type: object
+      properties:
+        sentCount:
+          type: integer
+        failedCount:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/BulkAssessmentInvitationRecipientResult"
+      required: [sentCount, failedCount, results]
     AdminSubmission:
       type: object
       properties:
