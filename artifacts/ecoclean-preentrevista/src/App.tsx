@@ -16,9 +16,11 @@ import {
   getGetAssessmentSubmissionQueryKey,
   getGetAssessmentOverviewQueryKey,
   getListAssessmentSubmissionsQueryKey,
+  getGetAssessmentInvitationSettingsQueryKey,
   useAdvanceAssessmentSession,
   useGetAdminAssessmentQuestions,
   useGetAssessmentConfig,
+  useGetAssessmentInvitationSettings,
   useGetAssessmentOverview,
   useGetAssessmentSession,
   useGetAssessmentSubmission,
@@ -28,6 +30,7 @@ import {
   useSaveAssessmentAnswer,
   useSendCandidateDocuments,
   useSendAssessmentInvitation,
+  useSaveAssessmentInvitationSettings,
   useStartAssessmentSession,
 } from '@workspace/api-client-react';
 import type { AssessmentInvitationInput, AssessmentQuestion, AssessmentRole, CandidateDocumentsInput, StartAssessmentInput } from '@workspace/api-client-react';
@@ -113,6 +116,11 @@ function ErrorPanel({ message, retry }: { message: string; retry?: () => void })
 }
 function Skeleton({ className = '' }: { className?: string }) { return <div className={`skeleton rounded-xl ${className}`} aria-label="Cargando" />; }
 function RoleName({ role }: { role: string }) { return role === 'shift_manager' ? 'Encargado/a de turno' : 'Trabajador/a de lavado'; }
+function formatInvitationMessage(template: string, fullName: string, role: AssessmentRole) {
+  return template
+    .replaceAll('{{nombre}}', fullName.trim() || 'postulante')
+    .replaceAll('{{cargo}}', role === 'shift_manager' ? 'Encargado/a de turno' : 'Trabajador/a de lavado');
+}
 function formatNumber(value: number) { return new Intl.NumberFormat('es-CL').format(value); }
 function dateLabel(date?: string | null) {
   if (!date) return '—';
@@ -283,7 +291,6 @@ function ApplyPage() {
   };
   return <div className="candidate-shell">
     <header className="candidate-header"><Brand /><div className="privacy-chip"><ShieldCheck size={15} /> Postulación segura</div></header>
-    <div className="candidate-back"><Link href="/" className="back-link"><ArrowLeft size={16} /> Ver todos los cargos</Link></div>
     {!token ? <main className="apply-layout page-enter">
       <aside className="apply-aside"><Eyebrow>Tu postulación</Eyebrow><h1>{title}</h1><p>Primero te pediremos tus datos y documentos obligatorios. Después responderás la evaluación, una pregunta a la vez.</p>
         <div className="aside-meta"><Clock3 size={16} /> Aproximadamente {formatNumber(config?.roles.find((item) => item.id === validRole)?.estimatedMinutes ?? 8)} min</div>
@@ -493,7 +500,12 @@ function AdminHome() {
 
 function InvitationPage() {
   const assessmentConfig = useGetAssessmentConfig();
+  const invitationSettings = useGetAssessmentInvitationSettings({
+    query: { queryKey: getGetAssessmentInvitationSettingsQueryKey() },
+  });
+  const saveInvitationSettings = useSaveAssessmentInvitationSettings();
   const sendInvitation = useSendAssessmentInvitation();
+  const queryClient = useQueryClient();
   const [form, setForm] = useState<AssessmentInvitationInput>({
     email: '',
     fullName: '',
@@ -501,16 +513,36 @@ function InvitationPage() {
   });
   const [reviewing, setReviewing] = useState(false);
   const [sentTo, setSentTo] = useState('');
+  const [messageTemplate, setMessageTemplate] = useState('');
+  const [messageSavedStamp, setMessageSavedStamp] = useState('');
+  useEffect(() => {
+    if (invitationSettings.data) setMessageTemplate(invitationSettings.data.messageTemplate);
+  }, [invitationSettings.data?.messageTemplate]);
+  const messageNeedsSave = messageTemplate !== invitationSettings.data?.messageTemplate;
+  const personalizedMessage = formatInvitationMessage(messageTemplate, form.fullName ?? '', form.role);
   const estimatedMinutes = assessmentConfig.data?.roles.find((item) => item.id === form.role)?.estimatedMinutes ?? 0;
   const assessmentUrl = `${window.location.origin}${basePath}/apply/${form.role}`;
 
+  const saveMessageTemplate = () => {
+    saveInvitationSettings.mutate(
+      { data: { messageTemplate } },
+      {
+        onSuccess: (result) => {
+          queryClient.setQueryData(getGetAssessmentInvitationSettingsQueryKey(), result);
+          setMessageSavedStamp(new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }));
+        },
+      },
+    );
+  };
   const review = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (messageNeedsSave || !invitationSettings.data) return;
     sendInvitation.reset();
     setSentTo('');
     setReviewing(true);
   };
   const send = () => {
+    if (messageNeedsSave || !invitationSettings.data) return;
     sendInvitation.mutate(
       { data: { ...form, email: form.email.trim(), fullName: form.fullName?.trim() || undefined } },
       {
@@ -531,6 +563,20 @@ function InvitationPage() {
     {sentTo && <div className="invitation-success" role="status"><CheckCircle2 size={18} /><span>Invitación enviada a <strong>{sentTo}</strong>.</span></div>}
     {sendInvitation.isError && <ErrorPanel message="No pudimos confirmar el envío. Revisa la conexión de Gmail antes de volver a intentarlo." />}
     {assessmentConfig.isError && <ErrorPanel message="No pudimos cargar la duración de las evaluaciones." retry={() => assessmentConfig.refetch()} />}
+    {invitationSettings.isError && <ErrorPanel message="No pudimos cargar el texto de bienvenida." retry={() => invitationSettings.refetch()} />}
+    {!reviewing && invitationSettings.data && <section className="question-card invitation-card invitation-message-editor">
+      <Eyebrow>Mensaje para postulantes</Eyebrow>
+      <h2>Texto de bienvenida</h2>
+      <p className="form-intro">Este texto se incluirá en cada correo de invitación. Puedes usar <code>{'{{nombre}}'}</code> y <code>{'{{cargo}}'}</code> para personalizarlo.</p>
+      <label className="field">Saludo y mensaje
+        <textarea data-testid="input-invitation-message" rows={5} maxLength={3000} value={messageTemplate} onChange={(event) => setMessageTemplate(event.target.value)} />
+      </label>
+      {saveInvitationSettings.isError && <ErrorPanel message="No pudimos guardar el texto de bienvenida." />}
+      <div className="form-footer">
+        <span>{messageNeedsSave ? 'Guarda el texto antes de revisar o enviar una invitación.' : messageSavedStamp ? `Guardado a las ${messageSavedStamp}` : 'El mensaje actual se usará en las próximas invitaciones.'}</span>
+        <Button type="button" onClick={saveMessageTemplate} disabled={!messageNeedsSave || saveInvitationSettings.isPending || !messageTemplate.trim()} data-testid="button-save-invitation-message">{saveInvitationSettings.isPending ? 'Guardando…' : <><Check size={16} /> Guardar mensaje</>}</Button>
+      </div>
+    </section>}
     {!reviewing ? <section className="question-card invitation-card">
       <Eyebrow>01 / Destinatario y cargo</Eyebrow>
       <h2>¿A quién quieres invitar?</h2>
@@ -550,7 +596,7 @@ function InvitationPage() {
         </label>
         <div className="form-footer">
           <span><Mail size={15} /> Se enviará desde el Gmail conectado a Ecoclean Car.</span>
-          <Button type="submit" disabled={assessmentConfig.isLoading || !estimatedMinutes}><span>Revisar invitación</span><ArrowRight size={16} /></Button>
+          <Button type="submit" disabled={assessmentConfig.isLoading || invitationSettings.isLoading || saveInvitationSettings.isPending || messageNeedsSave || !estimatedMinutes}><span>Revisar invitación</span><ArrowRight size={16} /></Button>
         </div>
       </form>
     </section> : <section className="question-card invitation-card">
@@ -564,7 +610,7 @@ function InvitationPage() {
       <article className="invitation-preview">
         <p><strong>Asunto:</strong> Gracias por tu interés en Ecoclean Car · Invitación a preentrevista</p>
         <p>Hola{form.fullName?.trim() ? ` ${form.fullName.trim()}` : ''},</p>
-        <p>Gracias por tu interés en formar parte de Ecoclean Car. Como siguiente paso, te invitamos a completar la preentrevista en línea para el cargo de <strong><RoleName role={form.role} /></strong>.</p>
+        <p style={{ whiteSpace: 'pre-line' }}>{personalizedMessage}</p>
         <p>Te tomará aproximadamente <strong>{estimatedMinutes} minutos</strong>. Verás una pregunta a la vez; tus respuestas se guardan automáticamente y puedes avanzar antes si terminas.</p>
         <p>Te pedimos responder con tus propias palabras, sin usar inteligencia artificial ni ayuda externa. Busca un momento tranquilo para completar la evaluación.</p>
         <p><strong>Comenzar la preentrevista:</strong><br /><a href={assessmentUrl} target="_blank" rel="noreferrer">{assessmentUrl}</a></p>
@@ -572,7 +618,7 @@ function InvitationPage() {
       </article>
       <div className="form-footer invitation-actions">
         <Button type="button" className="button-secondary" onClick={() => { setReviewing(false); sendInvitation.reset(); }}>Editar datos</Button>
-        <Button type="button" disabled={sendInvitation.isPending} onClick={send}>{sendInvitation.isPending ? 'Enviando…' : <><Send size={16} /> Confirmar y enviar</>}</Button>
+        <Button type="button" disabled={sendInvitation.isPending || messageNeedsSave} onClick={send}>{sendInvitation.isPending ? 'Enviando…' : <><Send size={16} /> Confirmar y enviar</>}</Button>
       </div>
     </section>}
     {import.meta.env.DEV && <div className="invitation-dev-warning" role="note"><Mail size={16} /><span>Estás en la vista previa de desarrollo. Si envías ahora, el correo será real y el enlace apuntará a esta vista previa. Para invitar postulantes, publica la app y envía la invitación desde el sitio publicado.</span></div>}

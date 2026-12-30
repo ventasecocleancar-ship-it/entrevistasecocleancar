@@ -31,6 +31,8 @@ import type {
   AdvanceAssessmentInput,
   AssessmentInvitationInput,
   AssessmentInvitationResult,
+  AssessmentInvitationSettings,
+  AssessmentInvitationSettingsInput,
   AssessmentOverview,
   AssessmentSessionCreated,
   AssessmentSessionState,
@@ -1490,6 +1492,179 @@ export const useSaveAdminAssessmentQuestions = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getSaveAdminAssessmentQuestionsMutationOptions(options), queryClient);
+    }
+
+export const getGetAssessmentInvitationSettingsUrl = () => {
+
+
+
+
+  return `/api/admin/assessment/invitation-settings`
+}
+
+/**
+ * @summary Get the editable invitation message
+ */
+export const getAssessmentInvitationSettings = async ( options?: Parameters<typeof customFetch>[1]): Promise<AssessmentInvitationSettings> => {
+
+  return customFetch<AssessmentInvitationSettings>(getGetAssessmentInvitationSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAssessmentInvitationSettingsQueryKey = () => {
+    return [
+    `/api/admin/assessment/invitation-settings`
+    ] as const;
+    }
+
+
+export const getGetAssessmentInvitationSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getAssessmentInvitationSettings>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssessmentInvitationSettings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAssessmentInvitationSettingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAssessmentInvitationSettings>>> = ({ signal }) => getAssessmentInvitationSettings({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAssessmentInvitationSettings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAssessmentInvitationSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getAssessmentInvitationSettings>>>
+export type GetAssessmentInvitationSettingsQueryError = ErrorType<unknown>
+
+
+/** @summary Get the editable invitation message */
+export function useGetAssessmentInvitationSettings<TData = Awaited<ReturnType<typeof getAssessmentInvitationSettings>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssessmentInvitationSettings>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAssessmentInvitationSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getAssessmentInvitationSettings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the editable invitation message */
+export function useGetAssessmentInvitationSettings<TData = Awaited<ReturnType<typeof getAssessmentInvitationSettings>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssessmentInvitationSettings>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAssessmentInvitationSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getAssessmentInvitationSettings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the editable invitation message */
+export function useGetAssessmentInvitationSettings<TData = Awaited<ReturnType<typeof getAssessmentInvitationSettings>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssessmentInvitationSettings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the editable invitation message */
+export function useGetAssessmentInvitationSettings<TData = Awaited<ReturnType<typeof getAssessmentInvitationSettings>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAssessmentInvitationSettings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAssessmentInvitationSettingsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSaveAssessmentInvitationSettingsUrl = () => {
+
+
+
+
+  return `/api/admin/assessment/invitation-settings`
+}
+
+/**
+ * @summary Save the editable invitation message
+ */
+export const saveAssessmentInvitationSettings = async (assessmentInvitationSettingsInput: AssessmentInvitationSettingsInput, options?: Parameters<typeof customFetch>[1]): Promise<AssessmentInvitationSettings> => {
+
+  return customFetch<AssessmentInvitationSettings>(getSaveAssessmentInvitationSettingsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(assessmentInvitationSettingsInput)
+  }
+);}
+
+
+
+
+
+export const getSaveAssessmentInvitationSettingsMutationKey = () => ['saveAssessmentInvitationSettings'] as const;
+
+export const getSaveAssessmentInvitationSettingsMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveAssessmentInvitationSettings>>, TError,SaveAssessmentInvitationSettingsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveAssessmentInvitationSettings>>, TError,SaveAssessmentInvitationSettingsMutationVariables, TContext> => {
+
+const mutationKey = getSaveAssessmentInvitationSettingsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveAssessmentInvitationSettings>>, SaveAssessmentInvitationSettingsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  saveAssessmentInvitationSettings(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SaveAssessmentInvitationSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof saveAssessmentInvitationSettings>>>
+    export type SaveAssessmentInvitationSettingsMutationBody = BodyType<AssessmentInvitationSettingsInput>
+    export type SaveAssessmentInvitationSettingsMutationError = ErrorType<unknown>
+    export type SaveAssessmentInvitationSettingsMutationVariables = {data: BodyType<AssessmentInvitationSettingsInput>}
+
+    /** @summary Save the editable invitation message */
+export const useSaveAssessmentInvitationSettings = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveAssessmentInvitationSettings>>, TError,SaveAssessmentInvitationSettingsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof saveAssessmentInvitationSettings>>,
+        TError,
+        SaveAssessmentInvitationSettingsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveAssessmentInvitationSettingsMutationOptions(options), queryClient);
     }
 
 export const getSendAssessmentInvitationUrl = () => {

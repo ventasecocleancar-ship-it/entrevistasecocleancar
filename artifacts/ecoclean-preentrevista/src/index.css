@@ -721,6 +721,7 @@
 .detail-heading { align-items: center; }
 .detail-heading h1 { font-size: 38px; }
 .invitation-card { max-width: 820px; margin: 0 auto; }
+.invitation-message-editor { margin-bottom: 17px; }
 .invitation-card h2 { color: #294737; font: 700 27px var(--app-font-serif); letter-spacing: -.04em; margin: 10px 0 6px; }
 .invitation-form { display: grid; gap: 18px; }
 .invitation-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 21px 0; }

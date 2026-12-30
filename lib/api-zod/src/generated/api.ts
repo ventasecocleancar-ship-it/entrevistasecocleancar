@@ -400,6 +400,33 @@ export const SaveAdminAssessmentQuestionsResponse = zod.object({
 
 
 /**
+ * @summary Get the editable invitation message
+ */
+export const GetAssessmentInvitationSettingsResponse = zod.object({
+  "messageTemplate": zod.string(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Save the editable invitation message
+ */
+export const saveAssessmentInvitationSettingsBodyMessageTemplateMin = 1;
+export const saveAssessmentInvitationSettingsBodyMessageTemplateMax = 3000;
+
+
+
+export const SaveAssessmentInvitationSettingsBody = zod.object({
+  "messageTemplate": zod.string().min(saveAssessmentInvitationSettingsBodyMessageTemplateMin).max(saveAssessmentInvitationSettingsBodyMessageTemplateMax)
+})
+
+export const SaveAssessmentInvitationSettingsResponse = zod.object({
+  "messageTemplate": zod.string(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
  * @summary Send a candidate an assessment invitation
  */
 export const sendAssessmentInvitationBodyEmailMax = 320;

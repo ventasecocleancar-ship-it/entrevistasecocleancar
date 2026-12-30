@@ -43,6 +43,15 @@ export const assessmentQuestionsTable = pgTable(
   (table) => [index("assessment_questions_role_position_idx").on(table.role, table.position)],
 );
 
+export const assessmentInvitationSettingsTable = pgTable("assessment_invitation_settings", {
+  id: text("id").primaryKey(),
+  messageTemplate: text("message_template").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
 export const assessmentSessionsTable = pgTable(
   "assessment_sessions",
   {

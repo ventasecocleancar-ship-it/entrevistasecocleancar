@@ -367,6 +367,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminQuestionsResponse"
+  /admin/assessment/invitation-settings:
+    get:
+      operationId: getAssessmentInvitationSettings
+      tags: [admin]
+      summary: Get the editable invitation message
+      responses:
+        "200":
+          description: Invitation message settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssessmentInvitationSettings"
+    put:
+      operationId: saveAssessmentInvitationSettings
+      tags: [admin]
+      summary: Save the editable invitation message
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssessmentInvitationSettingsInput"
+      responses:
+        "200":
+          description: Saved invitation message settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssessmentInvitationSettings"
   /admin/assessment/invitations:
     post:
       operationId: sendAssessmentInvitation
@@ -636,6 +665,23 @@ components:
           items:
             $ref: "#/components/schemas/AssessmentQuestion"
       required: [role, questions]
+    AssessmentInvitationSettings:
+      type: object
+      properties:
+        messageTemplate:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+      required: [messageTemplate, updatedAt]
+    AssessmentInvitationSettingsInput:
+      type: object
+      properties:
+        messageTemplate:
+          type: string
+          minLength: 1
+          maxLength: 3000
+      required: [messageTemplate]
     AssessmentInvitationInput:
       type: object
       properties:

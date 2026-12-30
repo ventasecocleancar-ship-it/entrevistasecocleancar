@@ -25,6 +25,7 @@ import {
   SendCandidateDocumentsParams,
   SendCandidateDocumentsResponse,
   GetAdminAssessmentQuestionsResponse,
+  GetAssessmentInvitationSettingsResponse,
   GetAssessmentConfigResponse,
   GetAssessmentOverviewResponse,
   GetAssessmentSessionResponse,
@@ -34,6 +35,8 @@ import {
   ListAssessmentSubmissionsResponse,
   SaveAdminAssessmentQuestionsResponse,
   SaveAdminAssessmentQuestionsBody,
+  SaveAssessmentInvitationSettingsBody,
+  SaveAssessmentInvitationSettingsResponse,
   SaveAssessmentAnswerResponse,
   SaveAssessmentAnswerBody,
   SaveAssessmentAnswerParams,
@@ -55,6 +58,7 @@ import {
   assessmentMessagesTable,
   assessmentAnswersTable,
   assessmentQuestionsTable,
+  assessmentInvitationSettingsTable,
   assessmentSessionsTable,
   db,
 } from "@workspace/db";
@@ -65,7 +69,7 @@ import type {
   QuestionSnapshot,
 } from "@workspace/db";
 import { requireAssessmentAdmin } from "./adminAuth";
-import { DEFAULT_QUESTIONS } from "./defaults";
+import { DEFAULT_INVITATION_MESSAGE_TEMPLATE, DEFAULT_QUESTIONS } from "./defaults";
 import {
   sendCandidateDocumentsEmail,
   sendCandidateInvitationEmail,
@@ -855,6 +859,62 @@ router.post("/preinterview/chat/messages", async (req, res): Promise<void> => {
 
 adminRouter.use(requireAssessmentAdmin);
 
+async function getOrCreateInvitationSettings() {
+  const id = "default";
+  const [existing] = await db
+    .select()
+    .from(assessmentInvitationSettingsTable)
+    .where(eq(assessmentInvitationSettingsTable.id, id))
+    .limit(1);
+  if (existing) return existing;
+
+  await db
+    .insert(assessmentInvitationSettingsTable)
+    .values({ id, messageTemplate: DEFAULT_INVITATION_MESSAGE_TEMPLATE })
+    .onConflictDoNothing();
+
+  const [created] = await db
+    .select()
+    .from(assessmentInvitationSettingsTable)
+    .where(eq(assessmentInvitationSettingsTable.id, id))
+    .limit(1);
+  if (!created) throw new Error("No pudimos cargar el mensaje de invitación.");
+  return created;
+}
+
+adminRouter.get("/assessment/invitation-settings", async (_req, res): Promise<void> => {
+  const settings = await getOrCreateInvitationSettings();
+  res.json(GetAssessmentInvitationSettingsResponse.parse({
+    messageTemplate: settings.messageTemplate,
+    updatedAt: settings.updatedAt,
+  }));
+});
+
+adminRouter.put("/assessment/invitation-settings", async (req, res): Promise<void> => {
+  const parsed = SaveAssessmentInvitationSettingsBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const [settings] = await db
+    .insert(assessmentInvitationSettingsTable)
+    .values({ id: "default", messageTemplate: parsed.data.messageTemplate })
+    .onConflictDoUpdate({
+      target: assessmentInvitationSettingsTable.id,
+      set: {
+        messageTemplate: parsed.data.messageTemplate,
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+
+  res.json(SaveAssessmentInvitationSettingsResponse.parse({
+    messageTemplate: settings.messageTemplate,
+    updatedAt: settings.updatedAt,
+  }));
+});
+
 adminRouter.post("/assessment/invitations", async (req, res): Promise<void> => {
   const parsed = SendAssessmentInvitationBody.safeParse(req.body);
   if (!parsed.success) {
@@ -892,12 +952,14 @@ adminRouter.post("/assessment/invitations", async (req, res): Promise<void> => {
     activeQuestions.reduce((total, question) => total + question.timeLimitSeconds, 0) / 60,
   );
   const assessmentUrl = new URL(`/apply/${parsed.data.role}`, `${origin}/`).toString();
+  const invitationSettings = await getOrCreateInvitationSettings();
 
   try {
     await sendCandidateInvitationEmail({
       ...parsed.data,
       estimatedMinutes,
       assessmentUrl,
+      messageTemplate: invitationSettings.messageTemplate,
     });
   } catch (error) {
     req.log.error({ err: error }, "Candidate assessment invitation email failed");

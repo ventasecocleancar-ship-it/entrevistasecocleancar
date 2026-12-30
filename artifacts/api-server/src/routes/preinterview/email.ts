@@ -13,6 +13,16 @@ function formatRole(role: AssessmentRole): string {
   return role === "shift_manager" ? "Encargado/a de turno" : "Trabajador/a de lavado";
 }
 
+function formatInvitationMessage(
+  template: string,
+  fullName: string | undefined,
+  role: AssessmentRole,
+): string {
+  return template
+    .replaceAll("{{nombre}}", fullName?.trim() || "postulante")
+    .replaceAll("{{cargo}}", formatRole(role));
+}
+
 let transporter: Transporter | undefined;
 
 function getGmailCredentials(): { user: string; pass: string } {
@@ -203,20 +213,22 @@ export async function sendCandidateInvitationEmail({
   role,
   estimatedMinutes,
   assessmentUrl,
+  messageTemplate,
 }: {
   email: string;
   fullName?: string;
   role: AssessmentRole;
   estimatedMinutes: number;
   assessmentUrl: string;
+  messageTemplate: string;
 }): Promise<void> {
   const safeName = fullName?.replace(/\s+/g, " ").trim();
   const greeting = safeName ? `Hola ${safeName},` : "Hola,";
   const lines = [
     greeting,
     "",
-    "Gracias por tu interés en formar parte de Ecoclean Car.",
-    `Como siguiente paso, te invitamos a completar la preentrevista en línea para el cargo de ${formatRole(role)}.`,
+    formatInvitationMessage(messageTemplate, safeName, role),
+    "",
     `Te tomará aproximadamente ${estimatedMinutes} minutos. Verás una pregunta a la vez; tus respuestas se guardan automáticamente y puedes avanzar antes si terminas.`,
     "",
     "Te pedimos responder con tus propias palabras, sin usar inteligencia artificial ni ayuda externa. Busca un momento tranquilo para completar la evaluación.",

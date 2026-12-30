@@ -16,6 +16,8 @@ export * from './adminSubmissionStatus';
 export * from './advanceAssessmentInput';
 export * from './assessmentInvitationInput';
 export * from './assessmentInvitationResult';
+export * from './assessmentInvitationSettings';
+export * from './assessmentInvitationSettingsInput';
 export * from './assessmentOverview';
 export * from './assessmentQuestion';
 export * from './assessmentRole';

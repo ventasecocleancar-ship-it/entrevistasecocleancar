@@ -182,6 +182,19 @@ export interface SaveAdminQuestionsInput {
   questions: AssessmentQuestion[];
 }
 
+export interface AssessmentInvitationSettings {
+  messageTemplate: string;
+  updatedAt: string;
+}
+
+export interface AssessmentInvitationSettingsInput {
+  /**
+     * @minLength 1
+     * @maxLength 3000
+     */
+  messageTemplate: string;
+}
+
 export interface AssessmentInvitationInput {
   /** @maxLength 320 */
   email: string;

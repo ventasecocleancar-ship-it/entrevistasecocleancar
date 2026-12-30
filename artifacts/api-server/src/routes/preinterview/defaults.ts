@@ -1,5 +1,8 @@
 import type { AssessmentRole } from "@workspace/db";
 
+export const DEFAULT_INVITATION_MESSAGE_TEMPLATE =
+  "Gracias por tu interés en formar parte de Ecoclean Car. Como siguiente paso, te invitamos a completar la preentrevista en línea para el cargo de {{cargo}}.";
+
 export type DefaultQuestion = {
   id: string;
   role: AssessmentRole;
